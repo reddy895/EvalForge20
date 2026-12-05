@@ -8,6 +8,7 @@ from src.evalforge.core.errors import ProviderError
 from src.evalforge.providers.base import BaseProvider
 from src.evalforge.providers.ollama.capabilities import detect_capabilities, parse_model_info
 from src.evalforge.providers.ollama.client import OllamaClient, get_ollama_client
+from src.evalforge.providers.ollama.diagnostics import _is_embedding_only_tag
 from src.evalforge.providers.schemas import (
     InferenceRequest,
     InferenceResponse,
@@ -91,21 +92,47 @@ class OllamaProvider(BaseProvider):
             except Exception:
                 pass
 
+        if _is_embedding_only_tag({}, model_to_use):
+            raise ProviderError(
+                f"Model '{model_to_use}' is an embedding-only model and does not support text generation.",
+                provider=self.name,
+            )
+
         start_time = time.perf_counter()
 
+        parameter_warnings: list[str] = []
+        raw_temp = 0.0 if request.temperature is None else float(request.temperature)
+        clamped_temp = min(max(raw_temp, 0.0), 2.0)
+        if clamped_temp != raw_temp:
+            parameter_warnings.append(f"Clamped temperature from {raw_temp} to {clamped_temp}.")
+
         options: dict[str, Any] = {
-            "temperature": request.temperature,
+            "temperature": clamped_temp,
         }
         if request.top_p is not None:
-            options["top_p"] = request.top_p
+            raw_top_p = float(request.top_p)
+            clamped_top_p = min(max(raw_top_p, 0.01), 1.0)
+            if clamped_top_p != raw_top_p:
+                parameter_warnings.append(f"Clamped top_p from {raw_top_p} to {clamped_top_p}.")
+            options["top_p"] = clamped_top_p
         if request.seed is not None:
-            options["seed"] = request.seed
+            options["seed"] = int(request.seed)
         if request.context_length is not None:
-            options["num_ctx"] = request.context_length
+            raw_ctx = int(request.context_length)
+            clamped_ctx = max(raw_ctx, 128)
+            if clamped_ctx != raw_ctx:
+                parameter_warnings.append(f"Raised num_ctx from {raw_ctx} to {clamped_ctx}.")
+            options["num_ctx"] = clamped_ctx
         if request.max_tokens is not None:
-            options["num_predict"] = request.max_tokens
+            raw_predict = int(request.max_tokens)
+            clamped_predict = max(raw_predict, 1)
+            if clamped_predict != raw_predict:
+                parameter_warnings.append(f"Raised num_predict from {raw_predict} to {clamped_predict}.")
+            options["num_predict"] = clamped_predict
         if request.stop:
-            options["stop"] = request.stop
+            clean_stops = [str(s) for s in request.stop if isinstance(s, str) and s]
+            if clean_stops:
+                options["stop"] = clean_stops
 
         # Build payload
         payload: dict[str, Any] = {
@@ -233,6 +260,8 @@ class OllamaProvider(BaseProvider):
             raw_metadata={
                 "requested_model": request.model,
                 "resolved_model": model_to_use,
+                "applied_options": dict(options),
+                "parameter_warnings": parameter_warnings,
                 "total_duration_ns": total_dur_ns,
                 "load_duration_ns": load_dur_ns,
                 "prompt_eval_duration_ns": prompt_eval_dur_ns,

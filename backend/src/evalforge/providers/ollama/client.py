@@ -203,6 +203,85 @@ class OllamaClient:
         except Exception as exc:
             raise ProviderError(f"Ollama chat failed: {exc}", provider="ollama")
 
+    async def embed(
+        self,
+        model: str,
+        input_text: str | list[str],
+        timeout: float | None = None,
+    ) -> list[list[float]]:
+        """Generate dense vector embeddings via Ollama `/api/embed` (with `/api/embeddings` fallback)."""
+        client = self._get_client()
+        effective_timeout = timeout if timeout is not None else self.timeout
+        texts = [input_text] if isinstance(input_text, str) else list(input_text)
+        if not texts:
+            return []
+
+        try:
+            response = await client.post(
+                "/api/embed",
+                json={"model": model, "input": texts},
+                timeout=effective_timeout,
+            )
+            if response.status_code == 404:
+                # Legacy Ollama fallback or missing model: check single prompt /api/embeddings
+                vectors: list[list[float]] = []
+                for item in texts:
+                    legacy_resp = await client.post(
+                        "/api/embeddings",
+                        json={"model": model, "prompt": item},
+                        timeout=effective_timeout,
+                    )
+                    if legacy_resp.status_code == 404:
+                        raise ModelNotFoundError(model, provider="ollama")
+                    legacy_resp.raise_for_status()
+                    emb = legacy_resp.json().get("embedding")
+                    if not isinstance(emb, list):
+                        raise ProviderError("Ollama returned invalid embedding payload.", provider="ollama")
+                    vectors.append([float(v) for v in emb])
+                return vectors
+
+            response.raise_for_status()
+            data = response.json()
+            raw_embeddings = data.get("embeddings")
+            if isinstance(raw_embeddings, list):
+                return [[float(v) for v in vec] for vec in raw_embeddings]
+            single = data.get("embedding")
+            if isinstance(single, list):
+                return [[float(v) for v in single]]
+            raise ProviderError("Ollama /api/embed response missing 'embeddings'.", provider="ollama")
+        except httpx.HTTPStatusError as exc:
+            err_text = ""
+            try:
+                err_json = exc.response.json()
+                if isinstance(err_json, dict) and "error" in err_json:
+                    err_text = str(err_json["error"])
+            except Exception:
+                err_text = exc.response.text[:200] if exc.response else ""
+            if exc.response.status_code == 404 or "not found" in err_text.lower():
+                raise ModelNotFoundError(model, provider="ollama")
+            raise ProviderError(
+                f"Ollama embedding HTTP {exc.response.status_code}: {err_text or exc}",
+                provider="ollama",
+                status_code=exc.response.status_code,
+            )
+        except httpx.ConnectError:
+            raise ProviderConnectionError(
+                "Could not connect to Ollama daemon.",
+                provider="ollama",
+                base_url=self.base_url,
+            )
+        except httpx.TimeoutException:
+            raise ProviderError(
+                f"Ollama embedding timed out after {effective_timeout}s.",
+                provider="ollama",
+            )
+        except ModelNotFoundError:
+            raise
+        except ProviderError:
+            raise
+        except Exception as exc:
+            raise ProviderError(f"Ollama embedding failed: {exc}", provider="ollama")
+
     async def close(self) -> None:
         """Close the underlying HTTP client session."""
         if self._http_client and not self._http_client.is_closed:

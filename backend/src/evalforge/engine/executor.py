@@ -4,6 +4,7 @@ import time
 import uuid
 from typing import Any
 
+from src.evalforge.core.logging import get_logger
 from src.evalforge.database.models import ExecutionRecord
 from src.evalforge.database.session import get_db_context
 from src.evalforge.engine.events import get_event_broadcaster
@@ -16,6 +17,8 @@ from src.evalforge.hardware.monitor import get_hardware_monitor
 from src.evalforge.providers.registry import get_provider_registry
 from src.evalforge.providers.schemas import InferenceRequest, InferenceResponse
 from src.evalforge.schemas.main import WorkflowGraph
+
+logger = get_logger("evalforge.engine.executor")
 
 
 class WorkflowExecutor:
@@ -63,6 +66,12 @@ class WorkflowExecutor:
         targets = self.registry.build_execution_targets(graph, judge_model=judge_model_identifier)
         total_steps = sum(len(t.dataset_records) for t in targets)
         completed_steps = 0
+        logger.info(
+            "Pipeline trace [%s]: resolved %d target(s), %d total cases",
+            exec_id,
+            len(targets),
+            total_steps,
+        )
 
         try:
             async with get_db_context() as session:

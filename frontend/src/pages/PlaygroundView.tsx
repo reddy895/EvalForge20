@@ -252,12 +252,16 @@ export const PlaygroundView: React.FC<PlaygroundViewProps> = ({
 
   const onDropItem = useCallback(
     (type: string, data: any, position: { x: number; y: number }) => {
-      const newNodeId = `${type}-${Date.now().toString().slice(-4)}`;
+      const newNodeId = `${type}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+      const clonedData =
+        typeof structuredClone === 'function'
+          ? structuredClone(data)
+          : JSON.parse(JSON.stringify(data));
       const newNode: Node = {
         id: newNodeId,
         type,
         position,
-        data: { ...data },
+        data: clonedData,
       };
       setNodes((nds) => [...nds, newNode]);
     },
@@ -268,9 +272,9 @@ export const PlaygroundView: React.FC<PlaygroundViewProps> = ({
     setNodes((nds) =>
       nds.map((n) => (n.id === nodeId ? { ...n, data: { ...n.data, ...newData } } : n))
     );
-    if (selectedNode && selectedNode.id === nodeId) {
-      setSelectedNode((prev) => (prev ? { ...prev, data: { ...prev.data, ...newData } } : null));
-    }
+    setSelectedNode((prev) =>
+      prev && prev.id === nodeId ? { ...prev, data: { ...prev.data, ...newData } } : prev
+    );
   };
 
   const handleDeleteNode = (nodeId: string) => {

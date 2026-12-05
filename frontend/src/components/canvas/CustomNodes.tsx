@@ -5,8 +5,12 @@ import { Cpu, Database, CheckCircle2, BookmarkCheck, Clock, Zap } from 'lucide-r
 /* MODEL NODE */
 export const ModelNode: React.FC<NodeProps> = ({ data, selected }) => {
   const modelId = (data.model_identifier as string) || (data.label as string) || 'Ollama Model';
-  const family = (data.family as string) || 'qwen/llama';
-  const paramSize = (data.parameter_size as string) || 'Local';
+  const provider = (data.provider as string) || 'ollama';
+  const family = (data.family as string) || 'local';
+  const paramSize = (data.parameter_size as string) || 'Auto';
+  const temperature = typeof data.temperature === 'number' ? data.temperature : 0.0;
+  const maxTokens = typeof data.max_tokens === 'number' ? data.max_tokens : null;
+  const hasSystemPrompt = Boolean(typeof data.system_prompt === 'string' && data.system_prompt.trim());
   const status = (data.status as string) || 'idle'; // idle | evaluating | completed | error
 
   return (
@@ -34,12 +38,19 @@ export const ModelNode: React.FC<NodeProps> = ({ data, selected }) => {
             </div>
           </div>
           <span className="text-[9px] font-mono px-1.5 py-0.5 rounded bg-[#F0FDF4] text-[#16A34A] border border-[#BBF7D0]">
-            Ollama
+            {provider}
           </span>
         </div>
 
-        <div className="text-[10px] text-[#64748B] bg-[#F8FAFC] rounded px-2 py-1 mt-1 border border-[#E2E8F0]">
-          Temperature: 0.0 · Greedy
+        <div className="text-[10px] text-[#64748B] bg-[#F8FAFC] rounded px-2 py-1 mt-1 border border-[#E2E8F0] flex items-center justify-between gap-1">
+          <span>
+            Temp {temperature.toFixed(1)} · {maxTokens ? `${maxTokens} tok` : 'Default tok'}
+          </span>
+          {hasSystemPrompt && (
+            <span className="text-[9px] font-mono text-[#0F766E] bg-[#CCFBF1] px-1 rounded">
+              SYS
+            </span>
+          )}
         </div>
 
         {status === 'evaluating' && (

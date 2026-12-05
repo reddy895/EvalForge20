@@ -70,33 +70,114 @@ export const NodeConfigPanel: React.FC<NodeConfigPanelProps> = ({
               <input
                 type="range"
                 min="0.0"
-                max="1.0"
+                max="2.0"
                 step="0.1"
                 value={(data.temperature as number) ?? 0.0}
-                onChange={(e) =>
-                  onUpdateNodeData(id, { ...data, temperature: parseFloat(e.target.value) })
-                }
+                onChange={(e) => {
+                  const val = parseFloat(e.target.value);
+                  onUpdateNodeData(id, { temperature: Number.isNaN(val) ? 0.0 : val });
+                }}
                 className="w-full"
               />
               <div className="flex justify-between text-[10px] text-[#94A3B8] mt-0.5">
                 <span>0.0 (Deterministic)</span>
-                <span>1.0 (Creative)</span>
+                <span>2.0 (Creative)</span>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className="block text-[11px] font-medium text-[#64748B] mb-1">
+                  Max Tokens
+                </label>
+                <input
+                  type="number"
+                  min="1"
+                  max="8192"
+                  value={(data.max_tokens as number) ?? 256}
+                  onChange={(e) => {
+                    const val = parseInt(e.target.value, 10);
+                    onUpdateNodeData(id, { max_tokens: Number.isNaN(val) ? undefined : val });
+                  }}
+                  className="w-full text-xs px-2.5 py-1.5 bg-white border border-[#E2E8F0] rounded text-[#111827]"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-medium text-[#64748B] mb-1">
+                  Timeout (sec)
+                </label>
+                <input
+                  type="number"
+                  min="5"
+                  max="300"
+                  value={(data.timeout_seconds as number) ?? 60}
+                  onChange={(e) => {
+                    const val = parseInt(e.target.value, 10);
+                    onUpdateNodeData(id, { timeout_seconds: Number.isNaN(val) ? 60 : val });
+                  }}
+                  className="w-full text-xs px-2.5 py-1.5 bg-white border border-[#E2E8F0] rounded text-[#111827]"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className="block text-[11px] font-medium text-[#64748B] mb-1">
+                  Top P
+                </label>
+                <input
+                  type="number"
+                  min="0.05"
+                  max="1.0"
+                  step="0.05"
+                  placeholder="Default"
+                  value={(data.top_p as number | undefined) ?? ''}
+                  onChange={(e) => {
+                    const raw = e.target.value;
+                    if (!raw) {
+                      onUpdateNodeData(id, { top_p: undefined });
+                      return;
+                    }
+                    const val = parseFloat(raw);
+                    onUpdateNodeData(id, { top_p: Number.isNaN(val) ? undefined : val });
+                  }}
+                  className="w-full text-xs px-2.5 py-1.5 bg-white border border-[#E2E8F0] rounded text-[#111827]"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-medium text-[#64748B] mb-1">
+                  Seed
+                </label>
+                <input
+                  type="number"
+                  placeholder="Random"
+                  value={(data.seed as number | undefined) ?? ''}
+                  onChange={(e) => {
+                    const raw = e.target.value;
+                    if (!raw) {
+                      onUpdateNodeData(id, { seed: undefined });
+                      return;
+                    }
+                    const val = parseInt(raw, 10);
+                    onUpdateNodeData(id, { seed: Number.isNaN(val) ? undefined : val });
+                  }}
+                  className="w-full text-xs px-2.5 py-1.5 bg-white border border-[#E2E8F0] rounded text-[#111827]"
+                />
               </div>
             </div>
 
             <div>
               <label className="block text-[11px] font-medium text-[#64748B] mb-1">
-                Timeout (seconds)
+                System Prompt (Optional)
               </label>
-              <input
-                type="number"
-                min="5"
-                max="300"
-                value={(data.timeout_seconds as number) ?? 60}
+              <textarea
+                rows={3}
+                placeholder="Instructions sent only to this model..."
+                value={(data.system_prompt as string) ?? ''}
                 onChange={(e) =>
-                  onUpdateNodeData(id, { ...data, timeout_seconds: parseInt(e.target.value) })
+                  onUpdateNodeData(id, { system_prompt: e.target.value || undefined })
                 }
-                className="w-full text-xs px-2.5 py-1.5 bg-white border border-[#E2E8F0] rounded text-[#111827]"
+                className="w-full text-xs px-2.5 py-1.5 bg-white border border-[#E2E8F0] rounded text-[#111827] resize-y"
               />
             </div>
           </div>
@@ -122,9 +203,10 @@ export const NodeConfigPanel: React.FC<NodeConfigPanelProps> = ({
                 max="1.0"
                 step="0.05"
                 value={(data.threshold as number) ?? 0.6}
-                onChange={(e) =>
-                  onUpdateNodeData(id, { ...data, threshold: parseFloat(e.target.value) })
-                }
+                onChange={(e) => {
+                  const val = parseFloat(e.target.value);
+                  onUpdateNodeData(id, { threshold: Number.isNaN(val) ? 0.6 : val });
+                }}
                 className="w-full text-xs px-2.5 py-1.5 bg-white border border-[#E2E8F0] rounded text-[#111827]"
               />
             </div>

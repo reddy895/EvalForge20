@@ -7,6 +7,7 @@ from typing import Any
 from src.evalforge.core.logging import get_logger
 from src.evalforge.database.models import ExecutionRecord
 from src.evalforge.database.session import get_db_context
+from src.evalforge.datasets.loader import ParsedDatasetRecord
 from src.evalforge.engine.events import get_event_broadcaster
 from src.evalforge.engine.registry import EngineRegistry
 from src.evalforge.engine.scheduler import get_workflow_scheduler
@@ -65,6 +66,27 @@ class WorkflowExecutor:
         hw_before = self.hardware_monitor.capture_snapshot()
 
         targets = self.registry.build_execution_targets(graph, judge_model=judge_model_identifier)
+        # Hydrate persisted SQLite dataset records if target referenced dataset_id without inline cases
+        for t in targets:
+            if not t.dataset_records and t.dataset_id:
+                try:
+                    from src.evalforge.services.dataset_service import get_dataset_service
+                    ds_service = get_dataset_service()
+                    ds = await ds_service.get_dataset_by_id(t.dataset_id)
+                    if ds and ds.test_cases:
+                        t.dataset_name = t.dataset_name or ds.name
+                        t.dataset_records = [
+                            ParsedDatasetRecord(
+                                input=c.prompt or "",
+                                expected_output=c.expected_output,
+                                context=c.context,
+                                metadata=dict(c.metadata_dict or {}),
+                            )
+                            for c in ds.test_cases
+                        ]
+                except Exception as exc:
+                    logger.warning("Could not hydrate dataset '%s': %s", t.dataset_id, exc)
+
         total_steps = sum(len(t.dataset_records) for t in targets)
         completed_steps = 0
         logger.info(
@@ -125,33 +147,37 @@ class WorkflowExecutor:
                         break
 
                     case_start = time.perf_counter()
-                    req = InferenceRequest(
-                        model=model_id,
-                        prompt=record.input,
-                        temperature=0.0,
-                    )
-
                     resp: InferenceResponse | None = None
                     exec_err: str | None = None
                     is_timeout = False
 
-                    try:
-                        # Throttled inference execution
-                        resp = await self.scheduler.run_throttled(
-                            provider.generate(req),
-                            timeout=60.0,
+                    if not record.input or not record.input.strip():
+                        exec_err = "Invalid test case: empty input prompt."
+                        prediction = ""
+                        latency_ms = 0.0
+                    else:
+                        req = InferenceRequest(
+                            model=model_id,
+                            prompt=record.input,
+                            temperature=0.0,
                         )
-                        prediction = resp.text if resp else ""
-                        latency_ms = resp.latency_ms if resp and resp.latency_ms else (time.perf_counter() - case_start) * 1000.0
-                    except TimeoutError:
-                        is_timeout = True
-                        exec_err = "Inference timed out after 60s"
-                        prediction = ""
-                        latency_ms = 60000.0
-                    except Exception as exc:
-                        exec_err = str(exc)
-                        prediction = ""
-                        latency_ms = (time.perf_counter() - case_start) * 1000.0
+                        try:
+                            # Throttled inference execution
+                            resp = await self.scheduler.run_throttled(
+                                provider.generate(req),
+                                timeout=60.0,
+                            )
+                            prediction = resp.text if resp else ""
+                            latency_ms = resp.latency_ms if resp and resp.latency_ms else (time.perf_counter() - case_start) * 1000.0
+                        except TimeoutError:
+                            is_timeout = True
+                            exec_err = "Inference timed out after 60s"
+                            prediction = ""
+                            latency_ms = 60000.0
+                        except Exception as exc:
+                            exec_err = str(exc)
+                            prediction = ""
+                            latency_ms = (time.perf_counter() - case_start) * 1000.0
 
                     # Run selected evaluators
                     eval_results: dict[str, MetricResult] = {}

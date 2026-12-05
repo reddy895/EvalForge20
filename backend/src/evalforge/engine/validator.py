@@ -155,10 +155,46 @@ class WorkflowValidator:
             if any(nodes_by_id[s].type == "model" for s in incoming.get(e.id, []) if s in nodes_by_id)
         ]
 
+        from src.evalforge.datasets.registry import get_benchmark_registry
+        benchmark_reg = get_benchmark_registry()
+
         dataset_cases_count = 0
         for d in datasets:
             cases = d.data.get("cases", [])
-            dataset_cases_count += len(cases)
+            if cases:
+                empty_count = sum(
+                    1
+                    for c in cases
+                    if not str(c.get("input") or c.get("prompt") or "").strip()
+                )
+                if empty_count > 0:
+                    errors.append(WorkflowValidationError(
+                        node_id=d.id,
+                        message=f"Dataset '{d.name}' contains {empty_count} test case(s) with empty prompt/input.",
+                        severity="error",
+                    ))
+                dataset_cases_count += len(cases)
+            elif d.type == "benchmark":
+                suite_id = d.data.get("suite_id") or d.data.get("id")
+                suite = benchmark_reg.get_suite(suite_id) if suite_id else None
+                if suite:
+                    dataset_cases_count += len(suite.cases)
+                else:
+                    errors.append(WorkflowValidationError(
+                        node_id=d.id,
+                        message=f"Benchmark suite '{suite_id or d.name}' was not found.",
+                        severity="error",
+                    ))
+            else:
+                sample_count = int(d.data.get("sample_count") or d.data.get("cases_count") or d.data.get("test_cases_count") or 0)
+                if sample_count > 0 and (d.data.get("dataset_id") or d.data.get("id")):
+                    dataset_cases_count += sample_count
+                elif not (d.data.get("dataset_id") or d.data.get("id")):
+                    errors.append(WorkflowValidationError(
+                        node_id=d.id,
+                        message=f"Dataset '{d.name}' has no test cases.",
+                        severity="error",
+                    ))
 
         is_valid = len(errors) == 0
 

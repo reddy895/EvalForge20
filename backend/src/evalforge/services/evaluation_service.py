@@ -61,13 +61,51 @@ class EvaluationService:
         if not request.model_id or not request.model_id.strip():
             raise DataValidationError("Target model identifier must be specified.")
 
-        # Prevent rapid duplicate submissions for identical model and dataset
+        # Validate provider
+        provider_name = request.provider or "ollama"
+        if request.model_id.startswith("mock-"):
+            provider_name = "mock"
+        provider = self.registry.get(provider_name)
+
+        config = (request.config or EvaluationConfig()).model_copy(deep=True)
+        # For local Ollama inference, constrain concurrency to prevent resource thrashing
+        if provider_name == "ollama" and config.concurrency > 2:
+            config.concurrency = 1
+
+        evaluators_list = list(request.evaluators) if request.evaluators else list(config.metrics)
+        comparison_config = {
+            key: value
+            for key, value in config.model_dump().items()
+            if key not in {"concurrency", "timeout_seconds"}
+        }
+        pre_config_payload = {
+            "dataset_id": str(dataset.id),
+            "dataset_version": getattr(dataset, "version", 1),
+            "config": comparison_config,
+            "evaluators": sorted(evaluators_list),
+            "max_cases": request.max_cases,
+        }
+        pre_config_fingerprint = hashlib.sha256(
+            json.dumps(pre_config_payload, sort_keys=True, default=str).encode("utf-8")
+        ).hexdigest()
+
+        # Prevent rapid duplicate submissions only when model, provider, dataset, and config match
         duplicate = None
         if hasattr(self.eval_repo, "find_recent_duplicate"):
-            dup_call = self.eval_repo.find_recent_duplicate(
-                request.model_id, dataset.id, within_seconds=5
-            )
             import inspect
+
+            try:
+                dup_call = self.eval_repo.find_recent_duplicate(
+                    request.model_id,
+                    dataset.id,
+                    within_seconds=5,
+                    config_fingerprint=pre_config_fingerprint,
+                    provider=provider_name,
+                )
+            except TypeError:
+                dup_call = self.eval_repo.find_recent_duplicate(
+                    request.model_id, dataset.id, within_seconds=5
+                )
 
             if inspect.isawaitable(dup_call):
                 duplicate = await dup_call
@@ -82,12 +120,6 @@ class EvaluationService:
                 duplicate.id,
             )
             return duplicate
-
-        # Validate provider
-        provider_name = request.provider or "ollama"
-        if request.model_id.startswith("mock-"):
-            provider_name = "mock"
-        provider = self.registry.get(provider_name)
 
         # Enforce model readiness and local installation check for Ollama
         if provider_name == "ollama" and hasattr(provider, "check_model_readiness"):
@@ -104,18 +136,23 @@ class EvaluationService:
             except Exception as exc:
                 logger.warning("Model readiness pre-flight check bypassed due to: %s", exc)
 
-        config = request.config or EvaluationConfig()
-        # For local Ollama inference, constrain concurrency to prevent resource thrashing
-        if provider_name == "ollama" and config.concurrency > 2:
-            config.concurrency = 1
-
-        run_name = request.name or f"{dataset.name} — {request.model_id}"
-
         # Freeze dataset snapshot for immutable evaluation
         snapshot = create_dataset_snapshot(dataset)
         if request.max_cases and request.max_cases > 0 and request.max_cases < len(snapshot.cases):
             snapshot.cases = snapshot.cases[:request.max_cases]
             snapshot.total_cases = len(snapshot.cases)
+
+        config_payload = {
+            "dataset_snapshot_hash": snapshot.snapshot_hash,
+            "dataset_version": snapshot.version,
+            "config": comparison_config,
+            "evaluators": sorted(evaluators_list),
+        }
+        config_fingerprint = hashlib.sha256(
+            json.dumps(config_payload, sort_keys=True, default=str).encode("utf-8")
+        ).hexdigest()
+
+        run_name = request.name or f"{dataset.name} — {request.model_id}"
 
         # Create evaluation record with persistent metadata and lifecycle tracking
         run_config = config.model_dump()
@@ -131,28 +168,9 @@ class EvaluationService:
         }
         if request.models:
             run_config["comparison_models"] = request.models
-        if request.evaluators:
-            run_config["evaluators"] = request.evaluators
-        else:
-            run_config["evaluators"] = list(config.metrics)
-
-        # Capture a deterministic fingerprint of every input that affects the
-        # result. Runs with different fingerprints must not be treated as
-        # directly comparable without explanation.
-        comparison_config = {
-            key: value
-            for key, value in config.model_dump().items()
-            if key not in {"concurrency", "timeout_seconds"}
-        }
-        config_payload = {
-            "dataset_snapshot_hash": snapshot.snapshot_hash,
-            "dataset_version": snapshot.version,
-            "config": comparison_config,
-            "evaluators": sorted(run_config["evaluators"]),
-        }
-        run_config["config_fingerprint"] = hashlib.sha256(
-            json.dumps(config_payload, sort_keys=True, default=str).encode("utf-8")
-        ).hexdigest()
+        run_config["evaluators"] = evaluators_list
+        run_config["config_fingerprint"] = config_fingerprint
+        run_config["request_config_fingerprint"] = pre_config_fingerprint
         fingerprint_payload = {
             **config_payload,
             "model_id": request.model_id,

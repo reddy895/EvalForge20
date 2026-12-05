@@ -31,6 +31,8 @@ class EvaluationRepository(BaseRepository[EvaluationRun]):
         model_id: str,
         dataset_id: str,
         within_seconds: int = 5,
+        config_fingerprint: str | None = None,
+        provider: str | None = None,
     ) -> EvaluationRun | None:
         """Detect rapid identical duplicate evaluation requests created within a short debounce window."""
         cutoff = datetime.now(UTC) - timedelta(seconds=within_seconds)
@@ -43,10 +45,20 @@ class EvaluationRepository(BaseRepository[EvaluationRun]):
                 EvaluationRun.created_at >= cutoff,
             )
             .order_by(desc(EvaluationRun.created_at))
-            .limit(1)
+            .limit(10)
         )
         result = await self.session.execute(stmt)
-        return result.scalar_one_or_none()
+        candidates = list(result.scalars().all())
+        for cand in candidates:
+            if provider and cand.provider != provider:
+                continue
+            if config_fingerprint is not None:
+                cand_cfg = cand.config or {}
+                cand_fp = cand_cfg.get("request_config_fingerprint") or cand_cfg.get("config_fingerprint")
+                if cand_fp != config_fingerprint:
+                    continue
+            return cand
+        return None
 
     async def list_evaluations(
         self,

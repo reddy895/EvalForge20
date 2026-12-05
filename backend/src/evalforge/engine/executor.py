@@ -59,7 +59,8 @@ class WorkflowExecutor:
                 "validation": val_result.model_dump(),
             }
 
-        # 2. Register cancellation token and initial DB state
+        # 2. Register cancellation token and isolate broadcaster history for this run
+        self.broadcaster.reset_execution(exec_id)
         cancel_token = self.scheduler.register_execution(exec_id)
         hw_before = self.hardware_monitor.capture_snapshot()
 

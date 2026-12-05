@@ -12,9 +12,21 @@ from src.evalforge.schemas.main import ExecutionEvent
 class ExecutionEventBroadcaster:
     """Manages active SSE subscriber queues and broadcasts structured execution events."""
 
-    def __init__(self) -> None:
+    def __init__(self, max_history_runs: int = 200) -> None:
         self._listeners: dict[str, list[asyncio.Queue[ExecutionEvent | None]]] = defaultdict(list)
         self._history: dict[str, list[ExecutionEvent]] = defaultdict(list)
+        self._max_history_runs = max_history_runs
+
+    def reset_execution(self, execution_id: str) -> None:
+        """Clear prior event history before starting an execution ID to prevent stale event replay."""
+        self._history.pop(execution_id, None)
+        # Bound history map size to avoid unbounded memory growth across long server lifetimes
+        while len(self._history) >= self._max_history_runs:
+            oldest_key = next(iter(self._history))
+            if oldest_key != execution_id:
+                self._history.pop(oldest_key, None)
+            else:
+                break
 
     def subscribe(self, execution_id: str) -> asyncio.Queue[ExecutionEvent | None]:
         """Subscribe to live events for an execution."""

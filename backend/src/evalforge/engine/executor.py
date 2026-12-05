@@ -155,24 +155,33 @@ class WorkflowExecutor:
                         prediction = ""
                         latency_ms = 0.0
                     else:
+                        gen_cfg = target.generation_config or {}
+                        timeout_seconds = float(gen_cfg.get("timeout_seconds") or 60.0)
                         req = InferenceRequest(
                             model=model_id,
                             prompt=record.input,
-                            temperature=0.0,
+                            system_prompt=gen_cfg.get("system_prompt"),
+                            temperature=float(gen_cfg["temperature"]) if gen_cfg.get("temperature") is not None else 0.0,
+                            top_p=float(gen_cfg["top_p"]) if gen_cfg.get("top_p") is not None else None,
+                            seed=int(gen_cfg["seed"]) if gen_cfg.get("seed") is not None else None,
+                            context_length=int(gen_cfg["context_length"]) if gen_cfg.get("context_length") is not None else None,
+                            max_tokens=int(gen_cfg["max_tokens"]) if gen_cfg.get("max_tokens") is not None else None,
+                            stop=list(gen_cfg["stop"]) if gen_cfg.get("stop") else None,
+                            timeout=timeout_seconds,
                         )
                         try:
                             # Throttled inference execution
                             resp = await self.scheduler.run_throttled(
                                 provider.generate(req),
-                                timeout=60.0,
+                                timeout=timeout_seconds,
                             )
                             prediction = resp.text if resp else ""
                             latency_ms = resp.latency_ms if resp and resp.latency_ms else (time.perf_counter() - case_start) * 1000.0
                         except TimeoutError:
                             is_timeout = True
-                            exec_err = "Inference timed out after 60s"
+                            exec_err = f"Inference timed out after {timeout_seconds:g}s"
                             prediction = ""
-                            latency_ms = 60000.0
+                            latency_ms = timeout_seconds * 1000.0
                         except Exception as exc:
                             exec_err = str(exc)
                             prediction = ""

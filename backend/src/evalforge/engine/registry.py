@@ -1,7 +1,9 @@
 """Workflow execution registry resolving graph nodes to runtime evaluators, datasets, and models."""
 
 from collections import defaultdict
+from copy import deepcopy
 from dataclasses import dataclass, field
+from typing import Any
 
 from src.evalforge.datasets.loader import ParsedDatasetRecord
 from src.evalforge.datasets.registry import get_benchmark_registry
@@ -46,6 +48,8 @@ class ModelExecutionTarget:
     dataset_name: str | None = None
     dataset_records: list[ParsedDatasetRecord] = field(default_factory=list)
     evaluators: list[BaseEvaluator] = field(default_factory=list)
+    generation_config: dict[str, Any] = field(default_factory=dict)
+    evaluator_configs: dict[str, dict[str, Any]] = field(default_factory=dict)
 
 
 class EngineRegistry:
@@ -164,15 +168,39 @@ class EngineRegistry:
                                 metadata=dict(c.get("metadata", {})),
                             ))
 
+            # Extract isolated model-specific generation configuration
+            raw_stop = m_node.data.get("stop")
+            stop_sequences = [str(s) for s in raw_stop if s] if isinstance(raw_stop, list) else None
+            generation_config: dict[str, Any] = {
+                "temperature": float(m_node.data["temperature"]) if m_node.data.get("temperature") is not None else 0.0,
+                "max_tokens": int(m_node.data["max_tokens"]) if m_node.data.get("max_tokens") is not None else None,
+                "top_p": float(m_node.data["top_p"]) if m_node.data.get("top_p") is not None else None,
+                "seed": int(m_node.data["seed"]) if m_node.data.get("seed") is not None else None,
+                "context_length": int(m_node.data["context_length"]) if m_node.data.get("context_length") is not None else None,
+                "system_prompt": str(m_node.data["system_prompt"]) if m_node.data.get("system_prompt") else None,
+                "stop": list(stop_sequences) if stop_sequences else None,
+                "timeout_seconds": float(m_node.data["timeout_seconds"]) if m_node.data.get("timeout_seconds") is not None else 60.0,
+            }
+
             # Collect connected evaluators (fresh isolated instances per target)
             evaluators: list[BaseEvaluator] = []
+            evaluator_configs: dict[str, dict[str, Any]] = {}
             for tgt_id in outgoing.get(m_node.id, []):
                 tgt = nodes_by_id.get(tgt_id)
                 if tgt and tgt.type == "evaluator":
                     ev_id = tgt.data.get("evaluator_id") or tgt.name
                     ev_instance = self.resolve_evaluator(ev_id, judge_provider=judge_provider)
-                    if judge_model and hasattr(ev_instance, "judge_model"):
-                        ev_instance.judge_model = judge_model
+                    node_cfg = deepcopy(tgt.data) if isinstance(tgt.data, dict) else {}
+                    if node_cfg.get("threshold") is not None and hasattr(ev_instance, "threshold"):
+                        ev_instance.threshold = float(node_cfg["threshold"])
+                    if node_cfg.get("max_latency_ms") is not None and hasattr(ev_instance, "max_latency_ms"):
+                        ev_instance.max_latency_ms = float(node_cfg["max_latency_ms"])
+                    if node_cfg.get("min_tps") is not None and hasattr(ev_instance, "min_tps"):
+                        ev_instance.min_tps = float(node_cfg["min_tps"])
+                    effective_judge = node_cfg.get("judge_model") or judge_model
+                    if effective_judge and hasattr(ev_instance, "judge_model"):
+                        ev_instance.judge_model = str(effective_judge)
+                    evaluator_configs[ev_instance.name] = node_cfg
                     evaluators.append(ev_instance)
 
             targets.append(ModelExecutionTarget(
@@ -183,6 +211,8 @@ class EngineRegistry:
                 dataset_name=target_dataset_name,
                 dataset_records=[r.model_copy(deep=True) for r in records],
                 evaluators=evaluators,
+                generation_config=generation_config,
+                evaluator_configs=evaluator_configs,
             ))
 
         return targets

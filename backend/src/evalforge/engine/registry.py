@@ -121,8 +121,13 @@ class EngineRegistry:
         judge_provider = self.provider_registry.get("ollama")
 
         for m_node in model_nodes:
-            model_id = m_node.data.get("model_identifier") or m_node.name
-            provider_name = m_node.data.get("provider", "ollama")
+            model_id = str(
+                m_node.data.get("model_identifier")
+                or m_node.data.get("identifier")
+                or m_node.data.get("id")
+                or m_node.name
+            ).strip()
+            provider_name = str(m_node.data.get("provider") or "ollama").strip()
 
             # Collect connected datasets / benchmarks
             records: list[ParsedDatasetRecord] = []

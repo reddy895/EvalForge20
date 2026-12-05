@@ -98,7 +98,12 @@ class WorkflowValidator:
         # 3. Model Connectivity Checks
         executable_models: list[str] = []
         for m in models:
-            model_id = m.data.get("model_identifier") or m.name
+            model_id = str(
+                m.data.get("model_identifier")
+                or m.data.get("identifier")
+                or m.data.get("id")
+                or m.name
+            ).strip()
             has_dataset_input = any(
                 nodes_by_id[src_id].type in ("dataset", "benchmark")
                 for src_id in incoming.get(m.id, [])

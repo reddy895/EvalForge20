@@ -150,18 +150,24 @@ export const PlaygroundView: React.FC<PlaygroundViewProps> = ({
       const res = await apiFetch('/ollama/status');
       if (!res.ok) {
         setOllamaStatus({ reachable: false, checked: true, models: [], error: `HTTP ${res.status}` });
-        return;
+        return [];
       }
       const data = await res.json();
+      const liveModels: any[] = data.models || [];
       setOllamaStatus({
         reachable: data.is_healthy === true,
         checked: true,
-        models: (data.models || []).map((m: any) => m.name || m.model_identifier || m.id || ''),
+        models: liveModels.map((m: any) => m.model_identifier || m.name || m.id || ''),
         error: data.is_healthy ? undefined : 'Ollama is not reachable at localhost:11434',
       });
-      if (data.models && data.models.length > 0) {
-        setInstalledModels(data.models);
+      if (liveModels.length > 0) {
+        setInstalledModels((prev) => {
+          const liveIds = new Set(liveModels.map((m) => m.model_identifier || m.id || m.name));
+          const extra = prev.filter((p) => !liveIds.has(p.model_identifier || p.id || p.name));
+          return [...liveModels, ...extra];
+        });
       }
+      return liveModels;
     } catch {
       setOllamaStatus({
         reachable: false,
@@ -169,6 +175,7 @@ export const PlaygroundView: React.FC<PlaygroundViewProps> = ({
         models: [],
         error: 'Could not reach the backend health endpoint.',
       });
+      return [];
     }
   }, []);
 
@@ -179,7 +186,23 @@ export const PlaygroundView: React.FC<PlaygroundViewProps> = ({
     apiFetch('/models')
       .then((r) => r.json())
       .then((data) => {
-        if (data && data.models) setInstalledModels(data.models);
+        if (data && data.models) {
+          const catalogModels: any[] = data.models;
+          setInstalledModels((prev) => {
+            const liveMap = new Map(
+              prev.map((m) => [m.model_identifier || m.id || m.name, m])
+            );
+            const merged = [...prev];
+            for (const cm of catalogModels) {
+              const key = cm.model_identifier || cm.id || cm.name;
+              if (!liveMap.has(key)) {
+                merged.push(cm);
+              }
+            }
+            // Show installed models first
+            return merged.sort((a, b) => Number(b.is_installed !== false) - Number(a.is_installed !== false));
+          });
+        }
       })
       .catch(() => {});
 
@@ -278,9 +301,9 @@ export const PlaygroundView: React.FC<PlaygroundViewProps> = ({
           nodes: nodes.map((n) => ({
             id: n.id,
             type: n.type,
-            name: (n.data.name as string) || n.id,
+            name: (n.data.name as string) || (n.data.label as string) || n.id,
             category: (n.data.category as string) || '',
-            config: n.data,
+            data: n.data,
           })),
           edges: edges.map((e) => ({
             id: e.id,
@@ -358,7 +381,7 @@ export const PlaygroundView: React.FC<PlaygroundViewProps> = ({
       await checkOllamaStatus();
       let ollamaOk = false;
       try {
-        const healthRes = await fetch('/api/providers/ollama/health').catch(() =>
+        const healthRes = await apiFetch('/providers/ollama/health').catch(() =>
           apiFetch('/ollama/status')
         );
         if (healthRes.ok) {

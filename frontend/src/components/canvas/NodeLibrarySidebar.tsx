@@ -9,7 +9,18 @@ import {
 } from 'lucide-react';
 
 interface NodeLibrarySidebarProps {
-  installedModels: Array<{ id: string; name: string; family?: string; size_bytes?: number }>;
+  installedModels: Array<{
+    id: string;
+    name: string;
+    model_identifier?: string;
+    provider?: string;
+    family?: string;
+    parameter_size?: string;
+    parameter_count?: string;
+    context_window?: number;
+    size_bytes?: number;
+    is_installed?: boolean;
+  }>;
   benchmarkSuites: Array<{ id: string; name: string; category: string; license: string }>;
   evaluators: Array<{ evaluator_id: string; name: string; category: string; description: string }>;
 }
@@ -38,9 +49,13 @@ export const NodeLibrarySidebar: React.FC<NodeLibrarySidebarProps> = ({
     event.dataTransfer.effectAllowed = 'move';
   };
 
-  const filteredModels = installedModels.filter((m) =>
-    m.name.toLowerCase().includes(search.toLowerCase())
-  );
+  const filteredModels = installedModels.filter((m) => {
+    const q = search.toLowerCase();
+    return (
+      m.name.toLowerCase().includes(q) ||
+      (m.model_identifier || '').toLowerCase().includes(q)
+    );
+  });
   const filteredBenchmarks = benchmarkSuites.filter((b) =>
     b.name.toLowerCase().includes(search.toLowerCase()) || b.category.toLowerCase().includes(search.toLowerCase())
   );
@@ -85,26 +100,48 @@ export const NodeLibrarySidebar: React.FC<NodeLibrarySidebarProps> = ({
                   No models discovered via Ollama. Run <span className="font-mono">ollama pull &lt;model&gt;</span>.
                 </div>
               ) : (
-                filteredModels.map((m) => (
-                  <div
-                    key={m.id}
-                    draggable
-                    onDragStart={(e) =>
-                      onDragStart(e, 'model', {
-                        label: m.name,
-                        model_identifier: m.name,
-                        family: m.family || 'ollama',
-                      })
-                    }
-                    className="p-2 rounded-md bg-[#F8FAFC] hover:bg-[#EFF6FF] border border-[#E2E8F0] hover:border-[#BFDBFE] cursor-grab active:cursor-grabbing transition-colors"
-                  >
-                    <div className="text-xs font-medium text-[#111827] truncate">{m.name}</div>
-                    <div className="text-[10px] text-[#64748B] flex items-center justify-between mt-0.5">
-                      <span>{m.family || 'qwen'}</span>
-                      <span className="text-[#16A34A] font-mono text-[9px]">Installed</span>
+                filteredModels.map((m) => {
+                  const canonicalId = m.model_identifier || m.id || m.name;
+                  const providerName = (m.provider || 'ollama').toLowerCase().includes('mock')
+                    ? 'mock'
+                    : (m.provider || 'ollama');
+                  const installed = m.is_installed !== false;
+                  return (
+                    <div
+                      key={m.id || canonicalId}
+                      draggable
+                      onDragStart={(e) =>
+                        onDragStart(e, 'model', {
+                          id: m.id || canonicalId,
+                          label: m.name,
+                          name: m.name,
+                          model_identifier: canonicalId,
+                          provider: providerName,
+                          family: m.family || 'ollama',
+                          parameter_size: m.parameter_size || m.parameter_count || '',
+                          context_window: m.context_window,
+                          is_installed: installed,
+                          temperature: 0.0,
+                          max_tokens: 256,
+                          timeout_seconds: 60,
+                        })
+                      }
+                      className="p-2 rounded-md bg-[#F8FAFC] hover:bg-[#EFF6FF] border border-[#E2E8F0] hover:border-[#BFDBFE] cursor-grab active:cursor-grabbing transition-colors"
+                    >
+                      <div className="text-xs font-medium text-[#111827] truncate">{m.name}</div>
+                      <div className="text-[10px] text-[#64748B] flex items-center justify-between mt-0.5 gap-1">
+                        <span className="truncate font-mono">{canonicalId}</span>
+                        <span
+                          className={`font-mono text-[9px] shrink-0 ${
+                            installed ? 'text-[#16A34A]' : 'text-[#94A3B8]'
+                          }`}
+                        >
+                          {installed ? 'Installed' : 'Not Pulled'}
+                        </span>
+                      </div>
                     </div>
-                  </div>
-                ))
+                  );
+                })
               )}
             </div>
           )}

@@ -90,8 +90,8 @@ export function extractExecutionConfig(nodes: Node[], _edges: Edge[] = []): Extr
     if (nodeType === 'model') {
       models.push({
         id: node.id,
-        name: String(d.name || d.label || 'Model'),
-        model_identifier: String(d.model_identifier || d.identifier || d.id || 'qwen2.5:1.5b'),
+        name: String(d.name || d.label || d.model_identifier || 'Model'),
+        model_identifier: String(d.model_identifier || d.identifier || d.id || d.name || ''),
         provider: String(d.provider || 'ollama'),
       });
     } else if (nodeType === 'dataset' || nodeType === 'benchmark') {
@@ -99,7 +99,7 @@ export function extractExecutionConfig(nodes: Node[], _edges: Edge[] = []): Extr
         dataset = {
           id: node.id,
           name: String(d.name || d.label || 'Dataset'),
-          dataset_id: String(d.dataset_id || d.id || 'coding_basics'),
+          dataset_id: String(d.dataset_id || d.suite_id || d.id || ''),
           category: typeof d.category === 'string' ? d.category : undefined,
         };
       }

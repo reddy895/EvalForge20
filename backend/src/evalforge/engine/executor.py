@@ -174,8 +174,20 @@ class WorkflowExecutor:
                     completed_steps += 1
                     pct = (completed_steps / total_steps) * 100.0 if total_steps > 0 else 100.0
 
+                    resolved_model = (
+                        resp.raw_metadata.get("resolved_model")
+                        if resp and resp.raw_metadata and resp.raw_metadata.get("resolved_model")
+                        else model_id
+                    )
                     case_data = {
+                        "case_id": f"{target.dataset_id or 'wf'}-{idx}",
                         "case_index": idx,
+                        "model_id": model_id,
+                        "model_node_id": target.model_node_id,
+                        "provider": provider.name,
+                        "resolved_model": resolved_model,
+                        "dataset_id": target.dataset_id,
+                        "dataset_name": target.dataset_name,
                         "prompt": record.input,
                         "expected_output": record.expected_output,
                         "actual_output": prediction,
@@ -218,9 +230,14 @@ class WorkflowExecutor:
                     model_identifier=model_id,
                     workflow_id=workflow_id,
                     execution_id=exec_id,
+                    dataset_id=target.dataset_id,
                     evaluator_ids=[e.name for e in target.evaluators],
                     metrics=aggregated_metrics,
-                    parameters={"cases": case_results},
+                    parameters={
+                        "cases": case_results,
+                        "dataset_name": target.dataset_name,
+                        "provider": provider.name,
+                    },
                     hardware={"before": hw_before, "after": hw_after},
                     status="COMPLETED" if not cancel_token.is_set() else "CANCELLED",
                 )

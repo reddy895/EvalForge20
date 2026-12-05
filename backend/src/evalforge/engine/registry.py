@@ -42,6 +42,8 @@ class ModelExecutionTarget:
     model_node_id: str
     model_identifier: str
     provider_name: str
+    dataset_id: str | None = None
+    dataset_name: str | None = None
     dataset_records: list[ParsedDatasetRecord] = field(default_factory=list)
     evaluators: list[BaseEvaluator] = field(default_factory=list)
 
@@ -131,22 +133,28 @@ class EngineRegistry:
 
             # Collect connected datasets / benchmarks
             records: list[ParsedDatasetRecord] = []
+            target_dataset_id: str | None = None
+            target_dataset_name: str | None = None
             for src_id in incoming.get(m_node.id, []):
                 src = nodes_by_id.get(src_id)
                 if not src:
                     continue
                 if src.type == "dataset":
+                    target_dataset_id = target_dataset_id or str(src.data.get("dataset_id") or src.data.get("id") or src.id)
+                    target_dataset_name = target_dataset_name or str(src.data.get("name") or src.data.get("label") or src.name or "Custom Dataset")
                     cases = src.data.get("cases", [])
                     for c in cases:
                         records.append(ParsedDatasetRecord(
                             input=c.get("input") or c.get("prompt", ""),
                             expected_output=c.get("expected_output") or c.get("reference"),
                             context=c.get("context"),
-                            metadata=c.get("metadata", {}),
+                            metadata=dict(c.get("metadata", {})),
                         ))
                 elif src.type == "benchmark":
                     suite_id = src.data.get("suite_id") or src.data.get("id")
                     suite = self.benchmark_registry.get_suite(suite_id) if suite_id else None
+                    target_dataset_id = target_dataset_id or (suite.id if suite else str(suite_id or src.id))
+                    target_dataset_name = target_dataset_name or (suite.name if suite else str(src.data.get("name") or src.data.get("label") or src.name or "Benchmark Suite"))
                     if suite:
                         for c in suite.cases:
                             records.append(ParsedDatasetRecord(
@@ -171,6 +179,8 @@ class EngineRegistry:
                 model_node_id=m_node.id,
                 model_identifier=model_id,
                 provider_name=provider_name,
+                dataset_id=target_dataset_id,
+                dataset_name=target_dataset_name,
                 dataset_records=[r.model_copy(deep=True) for r in records],
                 evaluators=evaluators,
             ))

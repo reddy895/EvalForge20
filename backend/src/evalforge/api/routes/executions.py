@@ -480,12 +480,19 @@ async def get_execution_results(execution_id: str) -> dict[str, Any]:
 
     status_str = exec_rec.status if exec_rec else experiments[0].status
 
+    first_params = json.loads(experiments[0].parameters_json or "{}")
+    dataset_name_resolved = (
+        first_params.get("dataset_name")
+        or experiments[0].dataset_id
+        or "Workflow Evaluation Dataset"
+    )
+
     return {
         "id": execution_id,
         "execution_id": execution_id,
         "name": workflow_name,
         "status": status_str,
-        "dataset_name": experiments[0].dataset_id or "Workflow Evaluation Dataset",
+        "dataset_name": dataset_name_resolved,
         "models": model_names,
         "evaluators": sorted(all_evaluators),
         "total_cases": total_cases_count,

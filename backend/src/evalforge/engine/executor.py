@@ -12,7 +12,6 @@ from src.evalforge.engine.events import get_event_broadcaster
 from src.evalforge.engine.registry import EngineRegistry
 from src.evalforge.engine.scheduler import get_workflow_scheduler
 from src.evalforge.engine.validator import WorkflowValidator
-from src.evalforge.evaluators.base import MetricResult
 from src.evalforge.experiments.repository import ExperimentRepository
 from src.evalforge.hardware.monitor import get_hardware_monitor
 from src.evalforge.providers.registry import get_provider_registry
@@ -179,22 +178,61 @@ class WorkflowExecutor:
                             prediction = ""
                             latency_ms = (time.perf_counter() - case_start) * 1000.0
 
-                    # Run selected evaluators
-                    eval_results: dict[str, MetricResult] = {}
-                    overall_passed = not exec_err and not is_timeout
+                    # Separate inference failure from evaluator scoring
+                    inference_failed = bool(exec_err or is_timeout)
+                    inference_status = (
+                        "timeout"
+                        if is_timeout
+                        else ("error" if exec_err else "completed")
+                    )
+
+                    eval_results_serialized: dict[str, dict[str, Any]] = {}
+                    scoring_errors: list[str] = []
+                    overall_passed = not inference_failed
 
                     for evaluator in target.evaluators:
-                        res = await evaluator.evaluate(
-                            prediction=prediction,
-                            reference=record.expected_output,
-                            context=record.context,
-                            latency_ms=latency_ms,
-                            is_timeout=is_timeout,
-                            error_message=exec_err,
-                        )
-                        eval_results[evaluator.name] = res
-                        metric_scores.setdefault(evaluator.name, []).append(res.score)
-                        if not res.passed:
+                        if inference_failed and evaluator.name != "reliability":
+                            eval_results_serialized[evaluator.name] = {
+                                "name": evaluator.name,
+                                "score": None,
+                                "passed": False,
+                                "method": "skipped_due_to_inference_error",
+                                "details": {
+                                    "reason": exec_err or "Inference failed",
+                                    "is_timeout": is_timeout,
+                                    "unavailable": True,
+                                },
+                            }
+                            continue
+                        try:
+                            res = await evaluator.evaluate(
+                                prediction=prediction,
+                                reference=record.expected_output,
+                                context=record.context,
+                                latency_ms=latency_ms,
+                                is_timeout=is_timeout,
+                                error_message=exec_err,
+                            )
+                            eval_results_serialized[evaluator.name] = res.model_dump()
+                            metric_scores.setdefault(evaluator.name, []).append(res.score)
+                            if not res.passed:
+                                overall_passed = False
+                        except Exception as eval_exc:
+                            logger.warning(
+                                "Evaluator '%s' failed for case %d on model '%s': %s",
+                                evaluator.name,
+                                idx,
+                                model_id,
+                                eval_exc,
+                            )
+                            scoring_errors.append(f"{evaluator.name}: {eval_exc}")
+                            eval_results_serialized[evaluator.name] = {
+                                "name": evaluator.name,
+                                "score": None,
+                                "passed": False,
+                                "method": "evaluator_error",
+                                "details": {"error": str(eval_exc), "unavailable": True},
+                            }
                             overall_passed = False
 
                     completed_steps += 1
@@ -205,6 +243,12 @@ class WorkflowExecutor:
                         if resp and resp.raw_metadata and resp.raw_metadata.get("resolved_model")
                         else model_id
                     )
+                    reported_latency = (
+                        round(latency_ms, 2)
+                        if not inference_failed and latency_ms is not None and latency_ms > 0
+                        else None
+                    )
+                    case_error = exec_err or ("; ".join(scoring_errors) if scoring_errors else None)
                     case_data = {
                         "case_id": f"{target.dataset_id or 'wf'}-{idx}",
                         "case_index": idx,
@@ -218,16 +262,22 @@ class WorkflowExecutor:
                         "expected_output": record.expected_output,
                         "actual_output": prediction,
                         "passed": overall_passed,
-                        "latency_ms": round(latency_ms, 2),
-                        "evaluators": {k: v.model_dump() for k, v in eval_results.items()},
-                        "error_message": exec_err,
+                        "inference_status": inference_status,
+                        "latency_ms": reported_latency,
+                        "error_latency_ms": round(latency_ms, 2) if inference_failed else None,
+                        "evaluators": eval_results_serialized,
+                        "error_message": case_error,
+                        "scoring_error": "; ".join(scoring_errors) if scoring_errors else None,
                     }
                     case_results.append(case_data)
 
                     await self.broadcaster.broadcast(
                         execution_id=exec_id,
                         event_type="step_progress",
-                        message=f"[{model_id}] Case {idx}/{len(target.dataset_records)} evaluated (latency: {latency_ms:.1f}ms).",
+                        message=(
+                            f"[{model_id}] Case {idx}/{len(target.dataset_records)} "
+                            + (f"error: {exec_err}" if exec_err else f"evaluated (latency: {latency_ms:.1f}ms).")
+                        ),
                         total_steps=total_steps,
                         completed_steps=completed_steps,
                         progress_percentage=pct,
@@ -238,11 +288,37 @@ class WorkflowExecutor:
                     )
 
                 # Compute aggregate metrics for this model target
+                total_c = len(case_results)
+                passed_c = sum(1 for c in case_results if c["passed"])
+                error_c = sum(1 for c in case_results if c.get("inference_status") != "completed")
+                evaluated_c = total_c - error_c
+                valid_lats = [
+                    c["latency_ms"]
+                    for c in case_results
+                    if c.get("latency_ms") is not None and c["latency_ms"] > 0 and c.get("inference_status") == "completed"
+                ]
+
+                if total_c == 0 or error_c == total_c:
+                    target_pass_rate: float | None = None
+                    target_status = "FAILED" if total_c > 0 else "COMPLETED"
+                elif error_c > 0:
+                    target_pass_rate = round(passed_c / total_c, 4)
+                    target_status = "COMPLETED_WITH_ERRORS"
+                else:
+                    target_pass_rate = round(passed_c / total_c, 4)
+                    target_status = "COMPLETED"
+
+                if cancel_token.is_set():
+                    target_status = "CANCELLED"
+
                 aggregated_metrics: dict[str, Any] = {
-                    "total_cases": len(case_results),
-                    "passed_cases": sum(1 for c in case_results if c["passed"]),
-                    "pass_rate": round(sum(1 for c in case_results if c["passed"]) / len(case_results), 4) if case_results else 0.0,
-                    "avg_latency_ms": round(sum(c["latency_ms"] for c in case_results) / len(case_results), 2) if case_results else 0.0,
+                    "total_cases": total_c,
+                    "evaluated_cases": evaluated_c,
+                    "passed_cases": passed_c,
+                    "failed_cases": total_c - passed_c,
+                    "error_cases": error_c,
+                    "pass_rate": target_pass_rate,
+                    "avg_latency_ms": round(sum(valid_lats) / len(valid_lats), 2) if valid_lats else None,
                 }
                 for m_name, scores in metric_scores.items():
                     if scores:
@@ -265,11 +341,31 @@ class WorkflowExecutor:
                         "provider": provider.name,
                     },
                     hardware={"before": hw_before, "after": hw_after},
-                    status="COMPLETED" if not cancel_token.is_set() else "CANCELLED",
+                    status=target_status,
                 )
                 experiment_records.append(exp_record)
 
-            final_status = "CANCELLED" if cancel_token.is_set() else "COMPLETED"
+            if cancel_token.is_set():
+                final_status = "CANCELLED"
+                final_error = None
+            elif experiment_records and all(e.status == "FAILED" for e in experiment_records):
+                final_status = "FAILED"
+                first_err = next(
+                    (
+                        c.get("error_message")
+                        for c in (experiment_records[0].parameters.get("cases", []) if hasattr(experiment_records[0], "parameters") else [])
+                        if c.get("error_message")
+                    ),
+                    "All model inference calls failed.",
+                )
+                final_error = first_err
+            elif any(e.status in ("FAILED", "COMPLETED_WITH_ERRORS") for e in experiment_records):
+                final_status = "COMPLETED_WITH_ERRORS"
+                final_error = None
+            else:
+                final_status = "COMPLETED"
+                final_error = None
+
             try:
                 from datetime import UTC, datetime
                 async with get_db_context() as session:
@@ -277,19 +373,25 @@ class WorkflowExecutor:
                     if rec:
                         rec.status = final_status
                         rec.completed_steps = completed_steps
+                        rec.error_message = final_error
                         rec.completed_at = datetime.now(UTC)
                         await session.commit()
-            except Exception:
-                pass
+            except Exception as exc:
+                logger.warning("Failed to update final ExecutionRecord status: %s", exc)
 
+            terminal_event = (
+                "cancelled"
+                if final_status == "CANCELLED"
+                else ("failed" if final_status == "FAILED" else "completed")
+            )
             await self.broadcaster.broadcast(
                 execution_id=exec_id,
-                event_type="completed" if final_status == "COMPLETED" else "cancelled",
-                message=f"Workflow execution {final_status.lower()}.",
+                event_type=terminal_event,
+                message=final_error or f"Workflow execution {final_status.lower()}.",
                 total_steps=total_steps,
                 completed_steps=completed_steps,
                 progress_percentage=100.0,
-                data={"experiments_count": len(experiment_records)},
+                data={"experiments_count": len(experiment_records), "status": final_status},
             )
 
             return {

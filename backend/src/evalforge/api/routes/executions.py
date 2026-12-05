@@ -415,9 +415,21 @@ async def get_execution_results(execution_id: str) -> dict[str, Any]:
             if case_tps:
                 tps_val = round(sum(case_tps) / len(case_tps), 2)
 
+        model_meta = params.get("model_metadata") if isinstance(params.get("model_metadata"), dict) else {}
+        gen_cfg = params.get("generation_config") if isinstance(params.get("generation_config"), dict) else {}
+
         model_summaries.append({
             "model_id": m_id,
+            "raw_model_id": raw_model_id,
+            "resolved_model": params.get("resolved_model") or raw_model_id,
+            "provider": params.get("provider") or model_meta.get("provider"),
             "name": m_id,
+            "model_metadata": {
+                **model_meta,
+                "provider": params.get("provider") or model_meta.get("provider"),
+                "resolved_model": params.get("resolved_model") or raw_model_id,
+            },
+            "generation_config": gen_cfg,
             "total_cases": metrics.get("total_cases", len(cases)),
             "completed_cases": len(cases),
             "passed_cases": metrics.get("passed_cases", sum(1 for c in cases if c.get("passed"))),

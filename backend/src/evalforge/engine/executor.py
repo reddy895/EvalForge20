@@ -334,6 +334,10 @@ class WorkflowExecutor:
                         aggregated_metrics[m_name] = round(sum(scores) / len(scores), 4)
 
                 hw_after = self.hardware_monitor.capture_snapshot()
+                first_resolved = next(
+                    (c.get("resolved_model") for c in case_results if c.get("resolved_model")),
+                    model_id,
+                )
 
                 # Persist Experiment
                 exp_record = await ExperimentRepository.create(
@@ -348,6 +352,9 @@ class WorkflowExecutor:
                         "cases": case_results,
                         "dataset_name": target.dataset_name,
                         "provider": provider.name,
+                        "resolved_model": first_resolved,
+                        "model_metadata": dict(target.model_metadata),
+                        "generation_config": dict(target.generation_config),
                     },
                     hardware={"before": hw_before, "after": hw_after},
                     status=target_status,

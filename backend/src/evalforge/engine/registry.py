@@ -50,6 +50,7 @@ class ModelExecutionTarget:
     evaluators: list[BaseEvaluator] = field(default_factory=list)
     generation_config: dict[str, Any] = field(default_factory=dict)
     evaluator_configs: dict[str, dict[str, Any]] = field(default_factory=dict)
+    model_metadata: dict[str, Any] = field(default_factory=dict)
 
 
 class EngineRegistry:
@@ -203,6 +204,16 @@ class EngineRegistry:
                     evaluator_configs[ev_instance.name] = node_cfg
                     evaluators.append(ev_instance)
 
+            model_metadata: dict[str, Any] = {
+                "display_name": m_node.data.get("name") or m_node.data.get("label") or m_node.name or model_id,
+                "provider": provider_name,
+                "parameter_size": m_node.data.get("parameter_size"),
+                "quantization": m_node.data.get("quantization") or m_node.data.get("quantization_level"),
+                "family": m_node.data.get("family"),
+                "is_installed": m_node.data.get("is_installed"),
+                "node_id": m_node.id,
+            }
+
             targets.append(ModelExecutionTarget(
                 model_node_id=m_node.id,
                 model_identifier=model_id,
@@ -213,6 +224,7 @@ class EngineRegistry:
                 evaluators=evaluators,
                 generation_config=generation_config,
                 evaluator_configs=evaluator_configs,
+                model_metadata=model_metadata,
             ))
 
         return targets

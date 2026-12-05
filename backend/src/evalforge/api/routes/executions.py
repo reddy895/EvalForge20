@@ -358,15 +358,22 @@ async def get_execution_results(execution_id: str) -> dict[str, Any]:
             }
         raise HTTPException(status_code=404, detail=f"Evaluation or Execution run '{execution_id}' not found.")
 
-    # 4. Aggregate data across ExperimentRecords
+    # 4. Aggregate data across ExperimentRecords (keeping duplicate model configs isolated)
     model_summaries = []
     all_case_results = []
     all_evaluators: set[str] = set()
     model_names: list[str] = []
+    seen_model_counts: dict[str, int] = {}
     workflow_name = experiments[0].name.split(" - ")[0] if " - " in experiments[0].name else experiments[0].name
 
     for exp in experiments:
-        m_id = exp.model_identifier
+        raw_model_id = exp.model_identifier
+        seen_model_counts[raw_model_id] = seen_model_counts.get(raw_model_id, 0) + 1
+        m_id = (
+            raw_model_id
+            if seen_model_counts[raw_model_id] == 1
+            else f"{raw_model_id} (#{seen_model_counts[raw_model_id]})"
+        )
         model_names.append(m_id)
         ev_ids = json.loads(exp.evaluator_ids_json or "[]")
         for ev in ev_ids:
@@ -376,10 +383,12 @@ async def get_execution_results(execution_id: str) -> dict[str, Any]:
         params = json.loads(exp.parameters_json or "{}")
         cases = params.get("cases", [])
 
-        # Enrich cases with model_id
+        # Enrich cases with isolated copy & model attribution
         for c in cases:
             c_copy = dict(c)
             c_copy["model_id"] = m_id
+            c_copy["raw_model_id"] = raw_model_id
+            c_copy["experiment_id"] = exp.id
             c_copy["case_id"] = str(c.get("case_index") or len(all_case_results) + 1)
             all_case_results.append(c_copy)
 

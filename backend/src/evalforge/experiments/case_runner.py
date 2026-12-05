@@ -86,11 +86,12 @@ class CaseRunner:
             timeout=self.config.timeout_seconds,
         )
 
-        # Attach json schema if specified in case evaluator config
-        case_cfg = case.evaluator_config or {}
+        # Attach json schema if specified in case evaluator config (never mutate shared snapshot)
+        case_cfg = dict(case.evaluator_config or {})
+        case_meta = dict(case.metadata or {})
         assertion_type = (
             case_cfg.get("assertion_type")
-            or case.metadata.get("assertion_type")
+            or case_meta.get("assertion_type")
             or "exact_match"
         )
         if "json_schema" in case_cfg or assertion_type == "json_schema":

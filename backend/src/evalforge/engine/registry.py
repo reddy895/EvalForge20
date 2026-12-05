@@ -153,23 +153,25 @@ class EngineRegistry:
                                 input=c["input"],
                                 expected_output=c.get("expected_output"),
                                 context=c.get("context"),
-                                metadata=c.get("metadata", {}),
+                                metadata=dict(c.get("metadata", {})),
                             ))
 
-            # Collect connected evaluators
+            # Collect connected evaluators (fresh isolated instances per target)
             evaluators: list[BaseEvaluator] = []
             for tgt_id in outgoing.get(m_node.id, []):
                 tgt = nodes_by_id.get(tgt_id)
                 if tgt and tgt.type == "evaluator":
                     ev_id = tgt.data.get("evaluator_id") or tgt.name
                     ev_instance = self.resolve_evaluator(ev_id, judge_provider=judge_provider)
+                    if judge_model and hasattr(ev_instance, "judge_model"):
+                        ev_instance.judge_model = judge_model
                     evaluators.append(ev_instance)
 
             targets.append(ModelExecutionTarget(
                 model_node_id=m_node.id,
                 model_identifier=model_id,
                 provider_name=provider_name,
-                dataset_records=records,
+                dataset_records=[r.model_copy(deep=True) for r in records],
                 evaluators=evaluators,
             ))
 

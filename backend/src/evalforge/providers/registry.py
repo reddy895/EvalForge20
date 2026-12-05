@@ -77,11 +77,14 @@ class ProviderRegistry:
             "qwen": "ollama",
             "meta": "ollama",
             "meta / llama": "ollama",
+            "ollama (local)": "ollama",
+            "ollama (cloud/remote)": "ollama",
             "google": "gemini",
             "google gemini": "gemini",
             "azure_openai": "azure",
             "aws_bedrock": "bedrock",
             "local": "ollama",
+            "deterministic mock": "mock",
         }
         key = aliases.get(key, key)
 
@@ -98,15 +101,52 @@ class ProviderRegistry:
             provider=name,
         )
 
-    def resolve_model_provider(self, model_identifier: str) -> BaseProvider:
-        """Resolve the appropriate provider instance for a given model identifier."""
+    def resolve_model_provider(
+        self, model_identifier: str, provider_name: str | None = None
+    ) -> BaseProvider:
+        """Resolve the appropriate provider instance for a given model identifier and optional provider."""
         clean_id = model_identifier.strip().lower()
-        if clean_id.startswith("ollama:") or any(
-            x in clean_id for x in ["qwen", "llama", "mistral", "deepseek", "phi", "gemma", "3.5:"]
+        # Mock models must never route to Ollama even if name contains 'llama' or 'qwen'
+        if clean_id.startswith(("mock:", "mock-")) or clean_id == "mock":
+            return self.get("mock")
+
+        if provider_name and provider_name.strip():
+            clean_provider = provider_name.strip().lower()
+            try:
+                return self.get(clean_provider)
+            except ProviderError:
+                pass
+
+        for prefix in (
+            "ollama:",
+            "openai:",
+            "anthropic:",
+            "gemini:",
+            "groq:",
+            "mistral:",
+            "cohere:",
+            "together:",
+            "fireworks:",
+            "deepseek:",
+            "huggingface:",
+            "azure:",
+            "bedrock:",
+        ):
+            if clean_id.startswith(prefix):
+                return self.get(prefix[:-1])
+
+        if clean_id.startswith(("gpt-", "o1-", "o3-")):
+            return self.get("openai")
+        if clean_id.startswith("claude-"):
+            return self.get("anthropic")
+        if clean_id.startswith("gemini-"):
+            return self.get("gemini")
+
+        if any(
+            x in clean_id for x in ["qwen", "llama", "mistral", "deepseek", "phi", "gemma", "nomic"]
         ):
             return self.get("ollama")
-        if clean_id.startswith("mock:") or clean_id == "mock":
-            return self.get("mock")
+
         # Default to local Ollama
         return self.get("ollama")
 

@@ -64,7 +64,8 @@ class OllamaProvider(BaseProvider):
         if not request.model or not request.model.strip():
             raise ProviderError("Target model identifier must be specified.", provider=self.name)
 
-        # Normalize model identifier (strip ollama: prefix and resolve catalog models)
+        # Normalize model identifier: strip 'ollama:' prefix, only map catalog display names/ids
+        # when not already a direct model_identifier tag.
         model_to_use = request.model.strip()
         if model_to_use.startswith("ollama:"):
             model_to_use = model_to_use[7:].strip()
@@ -75,10 +76,15 @@ class OllamaProvider(BaseProvider):
                     ModelService,
                 )
                 models_to_check = await ModelService.get_all_models() if hasattr(ModelService, "get_all_models") else VERIFIED_CATALOG_MODELS
-                for cm in models_to_check:
-                    if (cm.id == model_to_use or cm.name == model_to_use) and cm.model_identifier:
-                        model_to_use = cm.model_identifier
-                        break
+                is_exact_identifier = any(
+                    cm.model_identifier and cm.model_identifier == model_to_use
+                    for cm in models_to_check
+                )
+                if not is_exact_identifier:
+                    for cm in models_to_check:
+                        if (cm.id == model_to_use or cm.name == model_to_use) and cm.model_identifier:
+                            model_to_use = cm.model_identifier
+                            break
             except Exception:
                 pass
 
@@ -222,6 +228,8 @@ class OllamaProvider(BaseProvider):
             usage=token_usage,
             tool_calls=tool_calls,
             raw_metadata={
+                "requested_model": request.model,
+                "resolved_model": model_to_use,
                 "total_duration_ns": total_dur_ns,
                 "load_duration_ns": load_dur_ns,
                 "prompt_eval_duration_ns": prompt_eval_dur_ns,

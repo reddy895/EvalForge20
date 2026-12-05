@@ -111,7 +111,10 @@ class WorkflowExecutor:
                     break
 
                 model_id = target.model_identifier
-                provider = self.provider_registry.resolve_model_provider(model_id)
+                provider = self.provider_registry.resolve_model_provider(
+                    model_id,
+                    provider_name=target.provider_name,
+                )
 
                 case_results: list[dict[str, Any]] = []
                 metric_scores: dict[str, list[float]] = {}

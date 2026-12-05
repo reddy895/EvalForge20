@@ -50,12 +50,15 @@ class OllamaProvider(BaseProvider):
         return detect_capabilities(show_data, model_id)
 
     async def check_model_readiness(self, model_id: str) -> dict[str, Any]:
-        """Verify whether target model is installed locally and ready for inference."""
+        """Verify whether target model is installed locally and ready for text inference."""
         diag = await self.client.diagnose(requested_model=model_id)
         return {
             "model_id": model_id,
             "ready": diag.model_ready,
             "connectivity_state": diag.connectivity_state,
+            "matched_model": getattr(diag, "matched_model", None),
+            "embedding_only": getattr(diag, "embedding_only", False),
+            "error_message": getattr(diag, "error_message", None),
             "remediation_hint": diag.remediation_hint,
             "installed_models": diag.available_models,
         }

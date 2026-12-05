@@ -3,6 +3,7 @@
 import shutil
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from typing import Any
 
 import httpx
 
@@ -19,6 +20,8 @@ class OllamaDiagnosticReport:
     installed_models_count: int = 0
     available_models: list[str] = field(default_factory=list)
     model_ready: bool = False
+    matched_model: str | None = None
+    embedding_only: bool = False
     error_message: str | None = None
     remediation_hint: str | None = None
     last_checked_at: str = field(default_factory=lambda: datetime.now(UTC).isoformat())
@@ -32,6 +35,29 @@ def _normalize_model_name(name: str) -> str:
     if clean.startswith("library/"):
         clean = clean[8:].strip()
     return clean[:-7] if clean.endswith(":latest") else clean
+
+
+def _is_model_tag_match(installed_name: str, requested_name: str) -> bool:
+    """Strictly match Ollama tags without cross-matching distinct parameter tags like :1b vs :3b."""
+    inst_norm = _normalize_model_name(installed_name)
+    req_norm = _normalize_model_name(requested_name)
+    if inst_norm == req_norm:
+        return True
+    # Also allow exact raw lowercase match after stripping ollama: / library/ prefix
+    inst_raw = installed_name.strip().lower()
+    req_raw = requested_name.strip().lower()
+    for prefix in ("ollama:", "library/"):
+        if req_raw.startswith(prefix):
+            req_raw = req_raw[len(prefix) :].strip()
+    return inst_raw == req_raw
+
+
+def _is_embedding_only_tag(raw_tag: dict[str, Any], model_name: str) -> bool:
+    caps = [str(c).lower() for c in (raw_tag.get("capabilities") or [])]
+    if caps:
+        return "embedding" in caps and "completion" not in caps and "generate" not in caps
+    lower_name = model_name.lower()
+    return any(tok in lower_name for tok in ("nomic-embed", "bge-", "mxbai-embed", "all-minilm", "snowflake-arctic-embed"))
 
 
 async def run_ollama_diagnostics(
@@ -140,9 +166,13 @@ async def run_ollama_diagnostics(
                 version = "unknown"
 
             raw_models = data.get("models", [])
-            available_models: list[str] = [
-                m.get("name") or m.get("model") for m in raw_models if (m.get("name") or m.get("model"))
-            ]
+            raw_by_name: dict[str, dict[str, Any]] = {}
+            available_models: list[str] = []
+            for m in raw_models:
+                m_name = m.get("name") or m.get("model")
+                if m_name:
+                    available_models.append(m_name)
+                    raw_by_name[m_name] = m
             model_count = len(available_models)
 
             # State 5: Ollama reachable but no models installed
@@ -162,14 +192,28 @@ async def run_ollama_diagnostics(
 
             # Check requested model readiness if specified
             if requested_model:
-                norm_req = _normalize_model_name(requested_model)
-                is_present = any(
-                    _normalize_model_name(m) == norm_req
-                    or m.lower().startswith(norm_req)
-                    or norm_req.startswith(_normalize_model_name(m))
-                    for m in available_models
+                matched_name = next(
+                    (m for m in available_models if _is_model_tag_match(m, requested_model)),
+                    None,
                 )
-                if is_present:
+                if matched_name is not None:
+                    emb_only = _is_embedding_only_tag(raw_by_name.get(matched_name, {}), matched_name)
+                    if emb_only:
+                        return OllamaDiagnosticReport(
+                            reachable=True,
+                            connectivity_state="embedding_only_model",
+                            base_url=clean_url,
+                            version=version,
+                            installed_locally=installed_locally,
+                            installed_models_count=model_count,
+                            available_models=available_models,
+                            model_ready=False,
+                            matched_model=matched_name,
+                            embedding_only=True,
+                            error_message=f"Model '{matched_name}' only supports embeddings and cannot generate text completions.",
+                            remediation_hint=f"Select a text generation model (e.g., llama3.2:latest) instead of embedding model '{matched_name}'.",
+                            last_checked_at=now_iso,
+                        )
                     # State 7: Model available and ready for inference
                     return OllamaDiagnosticReport(
                         reachable=True,
@@ -180,6 +224,7 @@ async def run_ollama_diagnostics(
                         installed_models_count=model_count,
                         available_models=available_models,
                         model_ready=True,
+                        matched_model=matched_name,
                         remediation_hint=f"Model '{requested_model}' is installed and ready for evaluation.",
                         last_checked_at=now_iso,
                     )

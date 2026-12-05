@@ -21,6 +21,7 @@ from src.evalforge.experiments.case_runner import CaseRunner
 from src.evalforge.experiments.concurrency import BoundedConcurrencyPool
 from src.evalforge.experiments.lifecycle import get_lifecycle_coordinator
 from src.evalforge.experiments.snapshot import DatasetSnapshot, create_dataset_snapshot
+from src.evalforge.providers.adapter_factory import resolve_provider_name
 from src.evalforge.providers.registry import get_provider_registry
 from src.evalforge.schemas.evaluation import EvaluationConfig, EvaluationCreateRequest
 from src.evalforge.storage.database import get_session_factory
@@ -61,10 +62,8 @@ class EvaluationService:
         if not request.model_id or not request.model_id.strip():
             raise DataValidationError("Target model identifier must be specified.")
 
-        # Validate provider
-        provider_name = request.provider or "ollama"
-        if request.model_id.startswith("mock-"):
-            provider_name = "mock"
+        # Validate provider via centralized adapter resolution
+        provider_name = resolve_provider_name(request.model_id, provider_name=request.provider)
         provider = self.registry.get(provider_name)
 
         config = (request.config or EvaluationConfig()).model_copy(deep=True)

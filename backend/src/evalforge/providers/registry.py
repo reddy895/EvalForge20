@@ -4,6 +4,10 @@ from collections.abc import Callable
 from typing import Any
 
 from src.evalforge.core.errors import ProviderError
+from src.evalforge.providers.adapter_factory import (
+    ModelAdapterRouter,
+    normalize_provider_key,
+)
 from src.evalforge.providers.adapters import (
     AnthropicProvider,
     AzureOpenAIProvider,
@@ -70,23 +74,7 @@ class ProviderRegistry:
 
     def get(self, name: str = "ollama") -> BaseProvider:
         """Resolve a provider instance by name (case-insensitive)."""
-        key = name.lower().strip()
-        aliases: dict[str, str] = {
-            "alibaba": "ollama",
-            "alibaba / qwen": "ollama",
-            "qwen": "ollama",
-            "meta": "ollama",
-            "meta / llama": "ollama",
-            "ollama (local)": "ollama",
-            "ollama (cloud/remote)": "ollama",
-            "google": "gemini",
-            "google gemini": "gemini",
-            "azure_openai": "azure",
-            "aws_bedrock": "bedrock",
-            "local": "ollama",
-            "deterministic mock": "mock",
-        }
-        key = aliases.get(key, key)
+        key = normalize_provider_key(name)
 
         if key in self._providers:
             return self._providers[key]
@@ -105,50 +93,7 @@ class ProviderRegistry:
         self, model_identifier: str, provider_name: str | None = None
     ) -> BaseProvider:
         """Resolve the appropriate provider instance for a given model identifier and optional provider."""
-        clean_id = model_identifier.strip().lower()
-        # Mock models must never route to Ollama even if name contains 'llama' or 'qwen'
-        if clean_id.startswith(("mock:", "mock-")) or clean_id == "mock":
-            return self.get("mock")
-
-        if provider_name and provider_name.strip():
-            clean_provider = provider_name.strip().lower()
-            try:
-                return self.get(clean_provider)
-            except ProviderError:
-                pass
-
-        for prefix in (
-            "ollama:",
-            "openai:",
-            "anthropic:",
-            "gemini:",
-            "groq:",
-            "mistral:",
-            "cohere:",
-            "together:",
-            "fireworks:",
-            "deepseek:",
-            "huggingface:",
-            "azure:",
-            "bedrock:",
-        ):
-            if clean_id.startswith(prefix):
-                return self.get(prefix[:-1])
-
-        if clean_id.startswith(("gpt-", "o1-", "o3-")):
-            return self.get("openai")
-        if clean_id.startswith("claude-"):
-            return self.get("anthropic")
-        if clean_id.startswith("gemini-"):
-            return self.get("gemini")
-
-        if any(
-            x in clean_id for x in ["qwen", "llama", "mistral", "deepseek", "phi", "gemma", "nomic"]
-        ):
-            return self.get("ollama")
-
-        # Default to local Ollama
-        return self.get("ollama")
+        return ModelAdapterRouter(self).resolve(model_identifier, provider_name=provider_name)
 
     def list_names(self) -> list[str]:
         """List all registered provider names."""

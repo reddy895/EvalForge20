@@ -29,7 +29,10 @@ class BaseEvaluator(ABC):
     evaluator_id: str = "base"
     name: str = "base"
     version: str = "1.0.0"
+    strategy: str = "deterministic"
     is_deterministic: bool = True
+    requires_reference: bool = True
+    requires_context: bool = False
     required_inputs: list[str] = ["prediction", "reference"]
 
     def __init__(
@@ -38,7 +41,10 @@ class BaseEvaluator(ABC):
         evaluator_id: str | None = None,
         description: str | None = None,
         version: str = "1.0.0",
+        strategy: str | None = None,
         is_deterministic: bool = True,
+        requires_reference: bool | None = None,
+        requires_context: bool | None = None,
         required_inputs: list[str] | None = None,
         **kwargs: Any,
     ) -> None:
@@ -52,9 +58,33 @@ class BaseEvaluator(ABC):
             self.evaluator_id = getattr(type(self), "evaluator_id", "base")
         self.description = description or ""
         self.version = version
+        if strategy is not None:
+            self.strategy = strategy
         self.is_deterministic = is_deterministic
         if required_inputs is not None:
             self.required_inputs = required_inputs
+        if requires_reference is not None:
+            self.requires_reference = requires_reference
+        else:
+            self.requires_reference = "reference" in self.required_inputs
+        if requires_context is not None:
+            self.requires_context = requires_context
+        else:
+            self.requires_context = "context" in self.required_inputs
+
+    def get_metadata(self) -> dict[str, Any]:
+        """Return explicit evaluator identity and strategy metadata."""
+        return {
+            "evaluator_id": getattr(self, "evaluator_id", self.name),
+            "name": self.name,
+            "version": self.version,
+            "strategy": getattr(self, "strategy", "deterministic"),
+            "description": getattr(self, "description", ""),
+            "is_deterministic": self.is_deterministic,
+            "requires_reference": getattr(self, "requires_reference", "reference" in self.required_inputs),
+            "requires_context": getattr(self, "requires_context", "context" in self.required_inputs),
+            "required_inputs": list(self.required_inputs),
+        }
 
     def validate(self, **kwargs: Any) -> list[str]:
         """Validate whether all required inputs are present for evaluation."""
@@ -127,14 +157,7 @@ class MetricRegistry:
             if eid in seen:
                 continue
             seen.add(eid)
-            items.append({
-                "evaluator_id": eid,
-                "name": ev.name,
-                "version": ev.version,
-                "description": getattr(ev, "description", ""),
-                "is_deterministic": ev.is_deterministic,
-                "required_inputs": ev.required_inputs,
-            })
+            items.append(ev.get_metadata())
         return items
 
 

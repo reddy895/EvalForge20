@@ -12,7 +12,9 @@ class LatencyEvaluator(BaseEvaluator):
     evaluator_id: str = "latency"
     name: str = "latency"
     version: str = "1.0.0"
+    strategy: str = "telemetry"
     is_deterministic: bool = True
+    requires_reference: bool = False
     required_inputs: list[str] = ["prediction"]
 
     def __init__(self, max_latency_ms: float = 2000.0, **kwargs: Any) -> None:
@@ -90,7 +92,9 @@ class TokensPerSecondEvaluator(BaseEvaluator):
     evaluator_id: str = "tokens_per_second"
     name: str = "tokens_per_second"
     version: str = "1.0.0"
+    strategy: str = "telemetry"
     is_deterministic: bool = True
+    requires_reference: bool = False
     required_inputs: list[str] = ["prediction"]
 
     def __init__(self, **kwargs: Any) -> None:

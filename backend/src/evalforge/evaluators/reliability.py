@@ -11,7 +11,9 @@ class ReliabilityEvaluator(BaseEvaluator):
     evaluator_id: str = "reliability"
     name: str = "reliability"
     version: str = "1.0.0"
+    strategy: str = "telemetry"
     is_deterministic: bool = True
+    requires_reference: bool = False
     required_inputs: list[str] = ["prediction"]
 
     def __init__(self, **kwargs: Any) -> None:

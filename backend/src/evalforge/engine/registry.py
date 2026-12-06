@@ -15,6 +15,7 @@ from src.evalforge.evaluators.classification import (
     TokenF1Evaluator,
 )
 from src.evalforge.evaluators.coding import FunctionalCorrectnessEvaluator
+from src.evalforge.evaluators.deterministic.numeric_tolerance import NumericToleranceEvaluator
 from src.evalforge.evaluators.judge import LocalJudgeEvaluator
 from src.evalforge.evaluators.performance import LatencyEvaluator, TokensPerSecondEvaluator
 from src.evalforge.evaluators.rag import (
@@ -33,6 +34,7 @@ from src.evalforge.evaluators.safety import (
     RefusalQualityEvaluator,
     SensitiveLeakageEvaluator,
 )
+from src.evalforge.evaluators.semantic import KeywordPresenceEvaluator, SemanticSimilarityEvaluator
 from src.evalforge.evaluators.structured_output import JsonSchemaEvaluator, JsonValidityEvaluator
 from src.evalforge.providers.base import BaseProvider
 from src.evalforge.providers.registry import get_provider_registry
@@ -107,9 +109,14 @@ class EngineRegistry:
         elif eid in ("judge", "llm_judge", "local_judge"):
             provider = judge_provider or self.provider_registry.get("ollama")
             return LocalJudgeEvaluator(provider=provider, judge_model="qwen2.5:3b")
+        elif eid in ("semantic_similarity", "semantic", "embedding_similarity"):
+            return SemanticSimilarityEvaluator()
+        elif eid in ("keyword_presence", "keywords", "keyword"):
+            return KeywordPresenceEvaluator()
+        elif eid in ("numeric_tolerance", "numeric"):
+            return NumericToleranceEvaluator()
 
-        # Fallback to normalized accuracy
-        return NormalizedAccuracyEvaluator()
+        raise ValueError(f"Unknown evaluator identifier: '{evaluator_id_or_name}'")
 
     def build_execution_targets(
         self, graph: WorkflowGraph, judge_model: str | None = None

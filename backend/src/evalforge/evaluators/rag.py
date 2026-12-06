@@ -20,9 +20,12 @@ def clean_tokens(text: str) -> set[str]:
 class ContextRelevanceEvaluator(BaseEvaluator):
     """Evaluates whether retrieved documents contain pertinent lexical-semantic content for the query."""
 
+    evaluator_id = "rag_context_relevance"
     name = "rag_context_relevance"
     version = "1.0.0"
+    strategy = "grounding"
     is_deterministic = True
+    required_inputs = ["prediction", "reference"]
 
     async def evaluate(
         self,
@@ -58,9 +61,14 @@ class ContextRelevanceEvaluator(BaseEvaluator):
 class FaithfulnessEvaluator(BaseEvaluator):
     """Evaluates whether statements in the answer are grounded in the retrieved context."""
 
+    evaluator_id = "rag_faithfulness"
     name = "rag_faithfulness"
     version = "1.0.0"
+    strategy = "grounding"
     is_deterministic = True
+    requires_reference = False
+    requires_context = True
+    required_inputs = ["prediction", "context"]
 
     async def evaluate(
         self,

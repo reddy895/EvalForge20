@@ -15,7 +15,9 @@ class LocalJudgeEvaluator(BaseEvaluator):
     evaluator_id: str = "judge"
     name: str = "judge"
     version: str = "1.0.0"
+    strategy: str = "llm_judge"
     is_deterministic: bool = False
+    requires_reference: bool = False
     required_inputs: list[str] = ["prediction"]
 
     DEFAULT_RUBRIC = """Evaluate the candidate response based on accuracy, relevance, and completeness.

@@ -1,8 +1,10 @@
 """Dynamic model discovery, synchronization, and catalog management service."""
 
+import time
 from datetime import UTC, datetime
 
 from src.evalforge.core.logging import get_logger
+from src.evalforge.providers.ollama.diagnostics import _is_model_tag_match
 from src.evalforge.providers.registry import get_provider_registry
 from src.evalforge.providers.schemas import (
     BenchmarkScoreItem,
@@ -465,14 +467,28 @@ VERIFIED_CATALOG_MODELS: list[ModelInfo] = [
 class ModelService:
     """Manages dynamic model discovery, Ollama sync, and verified catalog queries."""
 
+    CACHE_TTL_SECONDS: float = 30.0
     _cached_models: list[ModelInfo] | None = None
     _last_synced: str | None = None
+    _last_sync_monotonic: float | None = None
+
+    @classmethod
+    def invalidate_cache(cls) -> None:
+        """Clear cached model discovery entries."""
+        cls._cached_models = None
+        cls._last_sync_monotonic = None
 
     @classmethod
     async def get_all_models(cls, force_refresh: bool = False) -> list[ModelInfo]:
         """Fetch models from registry and dynamic discovery, merging with verified catalog."""
-        if cls._cached_models is not None and not force_refresh:
-            return list(cls._cached_models)
+        now_mono = time.monotonic()
+        cache_valid = (
+            cls._cached_models is not None
+            and cls._last_sync_monotonic is not None
+            and (now_mono - cls._last_sync_monotonic) < cls.CACHE_TTL_SECONDS
+        )
+        if cache_valid and not force_refresh:
+            return [m.model_copy(deep=True) for m in cls._cached_models or []]
 
         registry = get_provider_registry()
         models_by_id: dict[str, ModelInfo] = {}
@@ -493,13 +509,7 @@ class ModelService:
                     if not cat_model.model_identifier:
                         continue
                     cat_id = cat_model.model_identifier.lower().strip()
-                    if (
-                        om_tag == cat_id
-                        or om_tag == f"{cat_id}:latest"
-                        or f"{om_tag}:latest" == cat_id
-                        or om_tag.startswith(cat_id)
-                        or (om.name and cat_id in om.name.lower())
-                    ):
+                    if _is_model_tag_match(om_tag, cat_id):
                         cat_model.is_installed = True
                         cat_model.is_local = True
                         cat_model.size_bytes = om.size_bytes or cat_model.size_bytes
@@ -563,7 +573,8 @@ class ModelService:
 
         cls._cached_models = list(models_by_id.values())
         cls._last_synced = datetime.now(UTC).isoformat()
-        return list(cls._cached_models)
+        cls._last_sync_monotonic = time.monotonic()
+        return [m.model_copy(deep=True) for m in cls._cached_models]
 
     @classmethod
     async def filter_models(

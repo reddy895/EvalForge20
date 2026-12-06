@@ -417,6 +417,7 @@ async def get_execution_results(execution_id: str) -> dict[str, Any]:
 
         model_meta = params.get("model_metadata") if isinstance(params.get("model_metadata"), dict) else {}
         gen_cfg = params.get("generation_config") if isinstance(params.get("generation_config"), dict) else {}
+        exec_meta = params.get("execution_metadata") if isinstance(params.get("execution_metadata"), dict) else {}
 
         model_summaries.append({
             "model_id": m_id,
@@ -430,6 +431,7 @@ async def get_execution_results(execution_id: str) -> dict[str, Any]:
                 "resolved_model": params.get("resolved_model") or raw_model_id,
             },
             "generation_config": gen_cfg,
+            "execution_metadata": exec_meta,
             "total_cases": metrics.get("total_cases", len(cases)),
             "completed_cases": len(cases),
             "passed_cases": metrics.get("passed_cases", sum(1 for c in cases if c.get("passed"))),

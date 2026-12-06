@@ -178,6 +178,18 @@ class EvaluationService:
         run_config["run_fingerprint"] = hashlib.sha256(
             json.dumps(fingerprint_payload, sort_keys=True, default=str).encode("utf-8")
         ).hexdigest()
+        run_config["execution_metadata"] = {
+            "requested_model": request.model_id,
+            "resolved_provider": provider_name,
+            "dataset_id": str(dataset.id),
+            "dataset_name": dataset.name,
+            "dataset_version": snapshot.version,
+            "temperature": config.temperature,
+            "max_tokens": config.max_tokens,
+            "timeout_seconds": config.timeout_seconds,
+            "evaluators": list(evaluators_list),
+            "created_at": run_config["created_at_iso"],
+        }
 
         run = EvaluationRun(
             name=run_name,

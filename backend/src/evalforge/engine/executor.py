@@ -2,6 +2,7 @@
 
 import time
 import uuid
+from datetime import UTC, datetime
 from typing import Any
 
 from src.evalforge.core.logging import get_logger
@@ -132,6 +133,7 @@ class WorkflowExecutor:
                 if cancel_token.is_set():
                     break
 
+                target_started_at = datetime.now(UTC).isoformat()
                 model_id = target.model_identifier
                 provider = self.provider_registry.resolve_model_provider(
                     model_id,
@@ -338,6 +340,21 @@ class WorkflowExecutor:
                     (c.get("resolved_model") for c in case_results if c.get("resolved_model")),
                     model_id,
                 )
+                target_completed_at = datetime.now(UTC).isoformat()
+                execution_metadata = {
+                    "execution_id": exec_id,
+                    "workflow_id": workflow_id,
+                    "model_node_id": target.model_node_id,
+                    "requested_model": model_id,
+                    "resolved_model": first_resolved,
+                    "provider": provider.name,
+                    "dataset_id": target.dataset_id,
+                    "dataset_name": target.dataset_name,
+                    "generation_config": dict(target.generation_config),
+                    "evaluator_configs": dict(target.evaluator_configs),
+                    "started_at": target_started_at,
+                    "completed_at": target_completed_at,
+                }
 
                 # Persist Experiment
                 exp_record = await ExperimentRepository.create(
@@ -355,6 +372,8 @@ class WorkflowExecutor:
                         "resolved_model": first_resolved,
                         "model_metadata": dict(target.model_metadata),
                         "generation_config": dict(target.generation_config),
+                        "evaluator_configs": dict(target.evaluator_configs),
+                        "execution_metadata": execution_metadata,
                     },
                     hardware={"before": hw_before, "after": hw_after},
                     status=target_status,
@@ -383,7 +402,6 @@ class WorkflowExecutor:
                 final_error = None
 
             try:
-                from datetime import UTC, datetime
                 async with get_db_context() as session:
                     rec = await session.get(ExecutionRecord, exec_id)
                     if rec:

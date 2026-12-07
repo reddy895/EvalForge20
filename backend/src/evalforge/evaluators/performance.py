@@ -114,12 +114,22 @@ class TokensPerSecondEvaluator(BaseEvaluator):
         completion_tokens: int | None = None,
         **kwargs: Any,
     ) -> MetricResult:
-        tokens = completion_tokens
-        if tokens is None:
-            # Fallback approximate token count: words * 1.3
-            tokens = max(1, int(len(str(prediction).split()) * 1.3))
+        if completion_tokens is None or completion_tokens <= 0 or latency_ms <= 0:
+            return MetricResult(
+                name=self.name,
+                score=0.0,
+                passed=False,
+                method="tokens_per_second_unavailable",
+                details={
+                    "unavailable": True,
+                    "reason": "Verified completion token count and positive inference duration are required.",
+                    "tokens": completion_tokens,
+                    "duration_seconds": round(latency_ms / 1000.0, 3) if latency_ms > 0 else None,
+                    "tokens_per_second": None,
+                },
+            )
 
-        tok_sec = round(tokens / (latency_ms / 1000.0), 2) if latency_ms > 0 else 0.0
+        tok_sec = round(completion_tokens / (latency_ms / 1000.0), 2)
 
         return MetricResult(
             name=self.name,
@@ -127,8 +137,9 @@ class TokensPerSecondEvaluator(BaseEvaluator):
             passed=tok_sec > 0.0,
             method="tokens_per_second_calculation",
             details={
-                "tokens": tokens,
-                "duration_seconds": round(latency_ms / 1000.0, 3) if latency_ms > 0 else 0.0,
+                "unavailable": False,
+                "tokens": completion_tokens,
+                "duration_seconds": round(latency_ms / 1000.0, 3),
                 "tokens_per_second": tok_sec,
             },
         )

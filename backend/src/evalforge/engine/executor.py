@@ -273,8 +273,12 @@ class WorkflowExecutor:
                                 "config": clean_ev_cfg,
                             })
                             eval_results_serialized[evaluator.name] = serialized_res
-                            metric_scores.setdefault(evaluator.name, []).append(res.score)
-                            if not res.passed:
+                            is_unavailable = bool(isinstance(res.details, dict) and res.details.get("unavailable"))
+                            if not is_unavailable:
+                                metric_scores.setdefault(evaluator.name, []).append(res.score)
+                            if not res.passed and not is_unavailable:
+                                overall_passed = False
+                            elif is_unavailable and inference_failed:
                                 overall_passed = False
                         except Exception as eval_exc:
                             logger.warning(
@@ -390,25 +394,54 @@ class WorkflowExecutor:
                         },
                     )
 
-                # Compute aggregate metrics for this model target
-                total_c = len(case_results)
-                passed_c = sum(1 for c in case_results if c["passed"])
+                # Compute aggregate metrics from actual evaluated outcomes
+                planned_c = len(target.dataset_records)
+                completed_c = len(case_results)
+                skipped_c = max(0, planned_c - completed_c)
+                timeout_c = sum(1 for c in case_results if c.get("inference_status") == "timeout")
                 error_c = sum(1 for c in case_results if c.get("inference_status") != "completed")
-                evaluated_c = total_c - error_c
+                evaluated_c = sum(1 for c in case_results if c.get("inference_status") == "completed")
+                passed_c = sum(
+                    1
+                    for c in case_results
+                    if c.get("passed") and c.get("inference_status") == "completed"
+                )
+                failed_c = max(0, evaluated_c - passed_c)
+
+                error_categories: dict[str, int] = {}
+                for c in case_results:
+                    err_txt = c.get("error_message")
+                    if not err_txt:
+                        continue
+                    low = str(err_txt).lower()
+                    if c.get("inference_status") == "timeout" or "timed out" in low:
+                        cat = "timeout"
+                    elif "not found" in low or "404" in low or "not installed" in low:
+                        cat = "model_unavailable"
+                    elif "connect" in low or "connection" in low:
+                        cat = "connection_error"
+                    elif c.get("scoring_error"):
+                        cat = "evaluator_error"
+                    elif "empty input prompt" in low:
+                        cat = "invalid_dataset_case"
+                    else:
+                        cat = "inference_error"
+                    error_categories[cat] = error_categories.get(cat, 0) + 1
+
                 valid_lats = [
                     c["latency_ms"]
                     for c in case_results
                     if c.get("latency_ms") is not None and c["latency_ms"] > 0 and c.get("inference_status") == "completed"
                 ]
 
-                if total_c == 0 or error_c == total_c:
+                if planned_c == 0 or evaluated_c == 0:
                     target_pass_rate: float | None = None
-                    target_status = "FAILED" if total_c > 0 else "COMPLETED"
-                elif error_c > 0:
-                    target_pass_rate = round(passed_c / total_c, 4)
-                    target_status = "COMPLETED_WITH_ERRORS"
+                    target_status = "FAILED" if (completed_c > 0 and error_c == completed_c) else "COMPLETED"
+                elif error_c > 0 or skipped_c > 0:
+                    target_pass_rate = round(passed_c / evaluated_c, 4)
+                    target_status = "COMPLETED_WITH_ERRORS" if error_c > 0 else "CANCELLED"
                 else:
-                    target_pass_rate = round(passed_c / total_c, 4)
+                    target_pass_rate = round(passed_c / evaluated_c, 4)
                     target_status = "COMPLETED"
 
                 if cancel_token.is_set():
@@ -425,11 +458,16 @@ class WorkflowExecutor:
                 p95_lat = round(compute_percentile(valid_lats, 95.0), 2) if valid_lats else None
 
                 aggregated_metrics: dict[str, Any] = {
-                    "total_cases": total_c,
+                    "total_cases": planned_c,
+                    "completed_cases": completed_c,
                     "evaluated_cases": evaluated_c,
                     "passed_cases": passed_c,
-                    "failed_cases": total_c - passed_c,
+                    "failed_cases": failed_c,
                     "error_cases": error_c,
+                    "timeout_cases": timeout_c,
+                    "skipped_cases": skipped_c,
+                    "error_categories": error_categories,
+                    "execution_success_rate": round(evaluated_c / planned_c, 4) if planned_c > 0 else None,
                     "pass_rate": target_pass_rate,
                     "avg_latency_ms": round(sum(valid_lats) / len(valid_lats), 2) if valid_lats else None,
                     "median_latency_ms": med_lat,

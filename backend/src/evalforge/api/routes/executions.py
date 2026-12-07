@@ -392,8 +392,29 @@ async def get_execution_results(execution_id: str) -> dict[str, Any]:
             c_copy["case_id"] = str(c.get("case_index") or len(all_case_results) + 1)
             all_case_results.append(c_copy)
 
+        error_c = metrics.get("error_cases")
+        if error_c is None:
+            error_c = sum(1 for c in cases if c.get("inference_status") not in (None, "completed"))
+        evaluated_c = metrics.get("evaluated_cases")
+        if evaluated_c is None:
+            evaluated_c = max(0, len(cases) - int(error_c))
+        total_c = metrics.get("total_cases") if metrics.get("total_cases") is not None else len(cases)
+        skipped_c = metrics.get("skipped_cases")
+        if skipped_c is None:
+            skipped_c = max(0, int(total_c) - len(cases))
+        passed_c = (
+            metrics["passed_cases"]
+            if metrics.get("passed_cases") is not None
+            else sum(1 for c in cases if c.get("passed") and c.get("inference_status", "completed") == "completed")
+        )
+        failed_c = (
+            metrics["failed_cases"]
+            if metrics.get("failed_cases") is not None
+            else max(0, int(evaluated_c) - int(passed_c))
+        )
+
         pass_rate_val = metrics.get("pass_rate")
-        pass_rate_pct = round(pass_rate_val * 100, 2) if pass_rate_val is not None else 0.0
+        pass_rate_pct = round(pass_rate_val * 100, 2) if pass_rate_val is not None else None
 
         # Exact match and accuracy metrics extraction
         exact_match_score = metrics.get("exact_match")
@@ -432,10 +453,15 @@ async def get_execution_results(execution_id: str) -> dict[str, Any]:
             },
             "generation_config": gen_cfg,
             "execution_metadata": exec_meta,
-            "total_cases": metrics.get("total_cases", len(cases)),
+            "total_cases": total_c,
             "completed_cases": len(cases),
-            "passed_cases": metrics.get("passed_cases", sum(1 for c in cases if c.get("passed"))),
-            "failed_cases": sum(1 for c in cases if not c.get("passed")),
+            "evaluated_cases": evaluated_c,
+            "passed_cases": passed_c,
+            "failed_cases": failed_c,
+            "error_cases": error_c,
+            "skipped_cases": skipped_c,
+            "error_categories": metrics.get("error_categories") or {},
+            "execution_success_rate": metrics.get("execution_success_rate"),
             "pass_rate": pass_rate_pct,
             "avg_latency_ms": metrics.get("avg_latency_ms"),
             "median_latency_ms": metrics.get("median_latency_ms") or metrics.get("p50_latency_ms"),
@@ -449,15 +475,18 @@ async def get_execution_results(execution_id: str) -> dict[str, Any]:
             },
         })
 
-    # Overall totals
+    # Overall totals calculated strictly from actual evaluated outcomes
     total_cases_count = sum(s["total_cases"] for s in model_summaries)
     completed_cases_count = sum(s["completed_cases"] for s in model_summaries)
+    evaluated_cases_count = sum(s.get("evaluated_cases", s["completed_cases"]) for s in model_summaries)
     passed_cases_count = sum(s["passed_cases"] for s in model_summaries)
     failed_cases_count = sum(s["failed_cases"] for s in model_summaries)
+    error_cases_count = sum(s.get("error_cases", 0) for s in model_summaries)
+    skipped_cases_count = sum(s.get("skipped_cases", 0) for s in model_summaries)
     overall_pass_rate = (
-        round((passed_cases_count / completed_cases_count) * 100, 2)
-        if completed_cases_count > 0
-        else 0.0
+        round((passed_cases_count / evaluated_cases_count) * 100, 2)
+        if evaluated_cases_count > 0
+        else None
     )
     latencies = [s["avg_latency_ms"] for s in model_summaries if s["avg_latency_ms"] is not None]
     overall_avg_lat = round(sum(latencies) / len(latencies), 2) if latencies else None
@@ -511,8 +540,11 @@ async def get_execution_results(execution_id: str) -> dict[str, Any]:
         "evaluators": sorted(all_evaluators),
         "total_cases": total_cases_count,
         "completed_cases": completed_cases_count,
+        "evaluated_cases": evaluated_cases_count,
         "passed_cases": passed_cases_count,
         "failed_cases": failed_cases_count,
+        "error_cases": error_cases_count,
+        "skipped_cases": skipped_cases_count,
         "pass_rate": overall_pass_rate,
         "avg_latency_ms": overall_avg_lat,
         "total_duration_ms": duration_ms,
@@ -524,7 +556,8 @@ async def get_execution_results(execution_id: str) -> dict[str, Any]:
         "distribution": {
             "passed": passed_cases_count,
             "failed": failed_cases_count,
-            "skipped": max(0, total_cases_count - completed_cases_count),
+            "errors": error_cases_count,
+            "skipped": skipped_cases_count or max(0, total_cases_count - completed_cases_count),
         },
     }
 

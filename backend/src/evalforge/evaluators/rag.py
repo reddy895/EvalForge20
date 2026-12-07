@@ -77,11 +77,40 @@ class FaithfulnessEvaluator(BaseEvaluator):
         context: str | None = None,  # Concatenated contexts
         **kwargs: Any,
     ) -> MetricResult:
-        answer = prediction
-        ctx = context or ""
+        answer = str(prediction or "")
+        ctx = str(context or "")
 
         a_tokens = clean_tokens(answer)
         c_tokens = clean_tokens(ctx)
+        sentences = [s.strip() for s in re.split(r"[.!?\n]+", answer) if s.strip()]
+        supported_claims: list[str] = []
+        unsupported_claims: list[str] = []
+
+        if not ctx.strip():
+            return MetricResult(
+                name=self.name,
+                score=0.0,
+                passed=False,
+                method="answer_grounding_coverage",
+                details={
+                    "missing_context": True,
+                    "reason": "No grounding context provided.",
+                    "answer_tokens_count": len(a_tokens),
+                    "grounded_tokens_count": 0,
+                    "supported_claims": [],
+                    "unsupported_claims": sentences,
+                },
+            )
+
+        for sent in sentences:
+            s_tokens = clean_tokens(sent)
+            if not s_tokens:
+                continue
+            overlap_ratio = len(s_tokens & c_tokens) / len(s_tokens)
+            if overlap_ratio >= 0.5:
+                supported_claims.append(sent)
+            else:
+                unsupported_claims.append(sent)
 
         if not a_tokens:
             score = 1.0
@@ -97,8 +126,12 @@ class FaithfulnessEvaluator(BaseEvaluator):
             passed=score >= 0.6,
             method="answer_grounding_coverage",
             details={
+                "missing_context": False,
                 "answer_tokens_count": len(a_tokens),
                 "grounded_tokens_count": len(a_tokens & c_tokens) if c_tokens else 0,
+                "supported_claims": supported_claims,
+                "unsupported_claims": unsupported_claims,
+                "total_claims": len(supported_claims) + len(unsupported_claims),
             },
         )
 

@@ -28,6 +28,7 @@ from src.evalforge.evaluators.reasoning import (
     ConstraintSatisfactionEvaluator,
     MathCorrectnessEvaluator,
 )
+from src.evalforge.evaluators.relevance import RelevanceEvaluator
 from src.evalforge.evaluators.reliability import ReliabilityEvaluator
 from src.evalforge.evaluators.safety import (
     PromptInjectionResistanceEvaluator,
@@ -115,6 +116,8 @@ class EngineRegistry:
             return KeywordPresenceEvaluator()
         elif eid in ("numeric_tolerance", "numeric"):
             return NumericToleranceEvaluator()
+        elif eid in ("relevance", "query_relevance", "topical_relevance"):
+            return RelevanceEvaluator()
 
         raise ValueError(f"Unknown evaluator identifier: '{evaluator_id_or_name}'")
 

@@ -11,8 +11,65 @@ class JsonSchemaEvaluator(BaseEvaluator):
     """Evaluates whether model output satisfies valid JSON syntax and strict schema rules."""
 
     name = "json_schema_compliance"
-    version = "1.0.0"
+    version = "1.1.0"
+    strategy = "deterministic"
     is_deterministic = True
+
+    @classmethod
+    def _validate_node(
+        cls,
+        value: Any,
+        schema_node: dict[str, Any],
+        path: str,
+        missing_fields: list[str],
+        type_errors: list[str],
+    ) -> None:
+        if "enum" in schema_node and isinstance(schema_node["enum"], list):
+            if value not in schema_node["enum"]:
+                type_errors.append(
+                    f"Property '{path}' value {value!r} not in enum {schema_node['enum']}"
+                )
+
+        expected_type = schema_node.get("type")
+        if expected_type == "string" and not isinstance(value, str):
+            type_errors.append(f"Property '{path}' expected string, got {type(value).__name__}")
+            return
+        if expected_type == "integer" and (not isinstance(value, int) or isinstance(value, bool)):
+            type_errors.append(f"Property '{path}' expected int, got {type(value).__name__}")
+            return
+        if expected_type == "number" and (not isinstance(value, (int, float)) or isinstance(value, bool)):
+            type_errors.append(f"Property '{path}' expected number, got {type(value).__name__}")
+            return
+        if expected_type == "boolean" and not isinstance(value, bool):
+            type_errors.append(f"Property '{path}' expected boolean, got {type(value).__name__}")
+            return
+        if expected_type == "array":
+            if not isinstance(value, list):
+                type_errors.append(f"Property '{path}' expected array, got {type(value).__name__}")
+                return
+            item_schema = schema_node.get("items")
+            if isinstance(item_schema, dict):
+                for idx, item in enumerate(value):
+                    cls._validate_node(item, item_schema, f"{path}[{idx}]", missing_fields, type_errors)
+            return
+        if expected_type == "object":
+            if not isinstance(value, dict):
+                type_errors.append(f"Property '{path}' expected object, got {type(value).__name__}")
+                return
+
+        if isinstance(value, dict):
+            req = schema_node.get("required")
+            if isinstance(req, list):
+                for req_field in req:
+                    if req_field not in value:
+                        full_key = f"{path}.{req_field}" if path else str(req_field)
+                        missing_fields.append(full_key)
+            props = schema_node.get("properties")
+            if isinstance(props, dict):
+                for prop_name, prop_def in props.items():
+                    if prop_name in value and isinstance(prop_def, dict):
+                        child_path = f"{path}.{prop_name}" if path else prop_name
+                        cls._validate_node(value[prop_name], prop_def, child_path, missing_fields, type_errors)
 
     @staticmethod
     def extract_json_str(text: str) -> str:
@@ -70,40 +127,13 @@ class JsonSchemaEvaluator(BaseEvaluator):
                 if field not in parsed:
                     missing_fields.append(field)
 
-            # Check property types if schema specified
-            if effective_schema and "properties" in effective_schema and isinstance(effective_schema["properties"], dict):
-                for prop_name, prop_def in effective_schema["properties"].items():
-                    if prop_name in parsed and "type" in prop_def:
-                        expected_type = prop_def["type"]
-                        val = parsed[prop_name]
-                        if expected_type == "string" and not isinstance(val, str):
-                            type_errors.append(
-                                f"Property '{prop_name}' expected string, got {type(val).__name__}"
-                            )
-                        elif expected_type == "integer" and (
-                            not isinstance(val, int) or isinstance(val, bool)
-                        ):
-                            type_errors.append(
-                                f"Property '{prop_name}' expected int, got {type(val).__name__}"
-                            )
-                        elif expected_type == "number" and (
-                            not isinstance(val, (int, float)) or isinstance(val, bool)
-                        ):
-                            type_errors.append(
-                                f"Property '{prop_name}' expected number, got {type(val).__name__}"
-                            )
-                        elif expected_type == "boolean" and not isinstance(val, bool):
-                            type_errors.append(
-                                f"Property '{prop_name}' expected boolean, got {type(val).__name__}"
-                            )
-                        elif expected_type == "array" and not isinstance(val, list):
-                            type_errors.append(
-                                f"Property '{prop_name}' expected array, got {type(val).__name__}"
-                            )
-                        elif expected_type == "object" and not isinstance(val, dict):
-                            type_errors.append(
-                                f"Property '{prop_name}' expected object, got {type(val).__name__}"
-                            )
+            # Check property types, nested objects, arrays, and enums if schema specified
+            if effective_schema and isinstance(effective_schema, dict):
+                props = effective_schema.get("properties")
+                if isinstance(props, dict):
+                    for prop_name, prop_def in props.items():
+                        if prop_name in parsed and isinstance(prop_def, dict):
+                            self._validate_node(parsed[prop_name], prop_def, prop_name, missing_fields, type_errors)
         elif req_fields:
             missing_fields.extend(req_fields)
 

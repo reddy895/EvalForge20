@@ -144,6 +144,15 @@ AVAILABLE_EVALUATOR_METADATA = [
         "required_inputs": ["prediction", "reference"],
     },
     {
+        "evaluator_id": "relevance",
+        "name": "Topical Relevance",
+        "category": "Accuracy & Quality",
+        "strategy": "heuristic",
+        "description": "Evaluates whether the model response directly addresses prompt intent and key concepts.",
+        "is_deterministic": True,
+        "required_inputs": ["prediction"],
+    },
+    {
         "evaluator_id": "semantic_similarity",
         "name": "Semantic Similarity",
         "category": "Accuracy & Quality",

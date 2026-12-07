@@ -202,9 +202,21 @@ class WorkflowExecutor:
                     overall_passed = not inference_failed
 
                     for evaluator in target.evaluators:
+                        ev_meta = (
+                            evaluator.get_metadata()
+                            if hasattr(evaluator, "get_metadata")
+                            else {"evaluator_id": evaluator.name, "name": evaluator.name, "strategy": "deterministic", "version": "1.0.0"}
+                        )
+                        ev_cfg = dict((target.evaluator_configs or {}).get(evaluator.name, {}))
+                        clean_ev_cfg = {k: v for k, v in ev_cfg.items() if k not in ("label", "name", "description") and v is not None}
+
                         if inference_failed and evaluator.name != "reliability":
                             eval_results_serialized[evaluator.name] = {
                                 "name": evaluator.name,
+                                "evaluator_id": ev_meta.get("evaluator_id", evaluator.name),
+                                "strategy": ev_meta.get("strategy", "deterministic"),
+                                "version": ev_meta.get("version", "1.0.0"),
+                                "config": clean_ev_cfg,
                                 "score": None,
                                 "passed": False,
                                 "method": "skipped_due_to_inference_error",
@@ -216,15 +228,47 @@ class WorkflowExecutor:
                             }
                             continue
                         try:
+                            eval_kwargs: dict[str, Any] = {
+                                "prompt": record.input,
+                                "latency_ms": latency_ms,
+                                "is_timeout": is_timeout,
+                                "error_message": exec_err,
+                            }
+                            if resp and resp.usage and resp.usage.completion_tokens is not None:
+                                eval_kwargs["completion_tokens"] = resp.usage.completion_tokens
+                            if isinstance(record.metadata, dict):
+                                if record.metadata.get("json_schema"):
+                                    eval_kwargs["json_schema"] = record.metadata["json_schema"]
+                                if record.metadata.get("required_keywords"):
+                                    eval_kwargs["required_keywords"] = record.metadata["required_keywords"]
+                            for cfg_key in (
+                                "threshold",
+                                "case_sensitive",
+                                "whitespace_policy",
+                                "embedding_model",
+                                "schema",
+                                "json_schema",
+                                "required_fields",
+                                "required_keywords",
+                                "tolerance",
+                            ):
+                                if cfg_key in clean_ev_cfg:
+                                    eval_kwargs[cfg_key] = clean_ev_cfg[cfg_key]
+
                             res = await evaluator.evaluate(
                                 prediction=prediction,
                                 reference=record.expected_output,
                                 context=record.context,
-                                latency_ms=latency_ms,
-                                is_timeout=is_timeout,
-                                error_message=exec_err,
+                                **eval_kwargs,
                             )
-                            eval_results_serialized[evaluator.name] = res.model_dump()
+                            serialized_res = res.model_dump()
+                            serialized_res.update({
+                                "evaluator_id": ev_meta.get("evaluator_id", evaluator.name),
+                                "strategy": ev_meta.get("strategy", "deterministic"),
+                                "version": ev_meta.get("version", "1.0.0"),
+                                "config": clean_ev_cfg,
+                            })
+                            eval_results_serialized[evaluator.name] = serialized_res
                             metric_scores.setdefault(evaluator.name, []).append(res.score)
                             if not res.passed:
                                 overall_passed = False
@@ -239,6 +283,10 @@ class WorkflowExecutor:
                             scoring_errors.append(f"{evaluator.name}: {eval_exc}")
                             eval_results_serialized[evaluator.name] = {
                                 "name": evaluator.name,
+                                "evaluator_id": ev_meta.get("evaluator_id", evaluator.name),
+                                "strategy": ev_meta.get("strategy", "deterministic"),
+                                "version": ev_meta.get("version", "1.0.0"),
+                                "config": clean_ev_cfg,
                                 "score": None,
                                 "passed": False,
                                 "method": "evaluator_error",
@@ -341,6 +389,10 @@ class WorkflowExecutor:
                     model_id,
                 )
                 target_completed_at = datetime.now(UTC).isoformat()
+                evaluator_defs = [
+                    e.get_metadata() if hasattr(e, "get_metadata") else {"name": e.name}
+                    for e in target.evaluators
+                ]
                 execution_metadata = {
                     "execution_id": exec_id,
                     "workflow_id": workflow_id,
@@ -352,6 +404,7 @@ class WorkflowExecutor:
                     "dataset_name": target.dataset_name,
                     "generation_config": dict(target.generation_config),
                     "evaluator_configs": dict(target.evaluator_configs),
+                    "evaluator_definitions": evaluator_defs,
                     "started_at": target_started_at,
                     "completed_at": target_completed_at,
                 }

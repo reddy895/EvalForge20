@@ -13,6 +13,7 @@ from src.evalforge.engine.events import get_event_broadcaster
 from src.evalforge.engine.registry import EngineRegistry
 from src.evalforge.engine.scheduler import get_workflow_scheduler
 from src.evalforge.engine.validator import WorkflowValidator
+from src.evalforge.evaluators.aggregator import compute_percentile
 from src.evalforge.experiments.repository import ExperimentRepository
 from src.evalforge.hardware.monitor import get_hardware_monitor
 from src.evalforge.providers.registry import get_provider_registry
@@ -148,6 +149,7 @@ class WorkflowExecutor:
                         break
 
                     case_start = time.perf_counter()
+                    inference_started_at = datetime.now(UTC).isoformat()
                     resp: InferenceResponse | None = None
                     exec_err: str | None = None
                     is_timeout = False
@@ -188,6 +190,8 @@ class WorkflowExecutor:
                             exec_err = str(exc)
                             prediction = ""
                             latency_ms = (time.perf_counter() - case_start) * 1000.0
+
+                    inference_completed_at = datetime.now(UTC).isoformat()
 
                     # Separate inference failure from evaluator scoring
                     inference_failed = bool(exec_err or is_timeout)
@@ -307,6 +311,37 @@ class WorkflowExecutor:
                         if not inference_failed and latency_ms is not None and latency_ms > 0
                         else None
                     )
+                    raw_meta = (resp.raw_metadata or {}) if (resp and not inference_failed) else {}
+                    usage = resp.usage if (resp and not inference_failed) else None
+                    prompt_tokens = (
+                        usage.prompt_tokens
+                        if usage and usage.prompt_tokens is not None
+                        else raw_meta.get("prompt_eval_count")
+                    )
+                    completion_tokens = (
+                        usage.completion_tokens
+                        if usage and usage.completion_tokens is not None
+                        else raw_meta.get("eval_count")
+                    )
+                    total_tokens: int | None = None
+                    if usage and usage.total_tokens is not None:
+                        total_tokens = usage.total_tokens
+                    elif prompt_tokens is not None or completion_tokens is not None:
+                        total_tokens = int(prompt_tokens or 0) + int(completion_tokens or 0)
+
+                    eval_duration_ms = raw_meta.get("eval_duration_ms")
+                    load_duration_ms = raw_meta.get("load_duration_ms")
+                    case_tps = raw_meta.get("tokens_per_second") if not inference_failed else None
+                    if (
+                        case_tps is None
+                        and not inference_failed
+                        and completion_tokens is not None
+                        and completion_tokens > 0
+                    ):
+                        dur_basis_ms = eval_duration_ms if (eval_duration_ms is not None and eval_duration_ms > 0) else reported_latency
+                        if dur_basis_ms is not None and dur_basis_ms > 0:
+                            case_tps = round(completion_tokens / (dur_basis_ms / 1000.0), 2)
+
                     case_error = exec_err or ("; ".join(scoring_errors) if scoring_errors else None)
                     case_data = {
                         "case_id": f"{target.dataset_id or 'wf'}-{idx}",
@@ -322,8 +357,17 @@ class WorkflowExecutor:
                         "actual_output": prediction,
                         "passed": overall_passed,
                         "inference_status": inference_status,
+                        "inference_started_at": inference_started_at,
+                        "inference_completed_at": inference_completed_at,
                         "latency_ms": reported_latency,
                         "error_latency_ms": round(latency_ms, 2) if inference_failed else None,
+                        "prompt_tokens": prompt_tokens,
+                        "completion_tokens": completion_tokens,
+                        "total_tokens": total_tokens,
+                        "tokens_per_second": case_tps,
+                        "eval_duration_ms": eval_duration_ms,
+                        "load_duration_ms": load_duration_ms,
+                        "telemetry_available": bool(not inference_failed and (completion_tokens is not None or case_tps is not None)),
                         "evaluators": eval_results_serialized,
                         "error_message": case_error,
                         "scoring_error": "; ".join(scoring_errors) if scoring_errors else None,
@@ -370,6 +414,16 @@ class WorkflowExecutor:
                 if cancel_token.is_set():
                     target_status = "CANCELLED"
 
+                valid_tps = [
+                    c["tokens_per_second"]
+                    for c in case_results
+                    if c.get("tokens_per_second") is not None and c["tokens_per_second"] > 0 and c.get("inference_status") == "completed"
+                ]
+                prompt_toks = [c["prompt_tokens"] for c in case_results if c.get("prompt_tokens") is not None]
+                comp_toks = [c["completion_tokens"] for c in case_results if c.get("completion_tokens") is not None]
+                med_lat = round(compute_percentile(valid_lats, 50.0), 2) if valid_lats else None
+                p95_lat = round(compute_percentile(valid_lats, 95.0), 2) if valid_lats else None
+
                 aggregated_metrics: dict[str, Any] = {
                     "total_cases": total_c,
                     "evaluated_cases": evaluated_c,
@@ -378,6 +432,13 @@ class WorkflowExecutor:
                     "error_cases": error_c,
                     "pass_rate": target_pass_rate,
                     "avg_latency_ms": round(sum(valid_lats) / len(valid_lats), 2) if valid_lats else None,
+                    "median_latency_ms": med_lat,
+                    "p50_latency_ms": med_lat,
+                    "p95_latency_ms": p95_lat,
+                    "tokens_per_second": round(sum(valid_tps) / len(valid_tps), 2) if valid_tps else None,
+                    "total_prompt_tokens": sum(prompt_toks) if prompt_toks else None,
+                    "total_completion_tokens": sum(comp_toks) if comp_toks else None,
+                    "total_tokens": (sum(prompt_toks) + sum(comp_toks)) if (prompt_toks or comp_toks) else None,
                 }
                 for m_name, scores in metric_scores.items():
                     if scores:

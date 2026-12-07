@@ -11,14 +11,17 @@ class ExactMatchEvaluator(BaseEvaluator):
     """Strict character-level equality check between prediction and reference answer."""
 
     name = "exact_match"
-    version = "1.0.0"
+    version = "1.1.0"
+    strategy = "deterministic"
     is_deterministic = True
 
     async def evaluate(
         self,
-        prediction: str,
+        prediction: str | None,
         reference: str | None = None,
         context: str | None = None,
+        case_sensitive: bool = True,
+        strip_whitespace: bool = True,
         **kwargs: Any,
     ) -> MetricResult:
         if reference is None:
@@ -27,21 +30,36 @@ class ExactMatchEvaluator(BaseEvaluator):
                 score=0.0,
                 passed=False,
                 method="strict_string_equality",
-                details={"reason": "No reference output provided for exact match."},
+                details={"reason": "No reference output provided for exact match.", "missing_reference": True},
             )
 
-        pred_clean = prediction.strip()
-        ref_clean = reference.strip()
+        if prediction is None or not isinstance(prediction, str):
+            return MetricResult(
+                name=self.name,
+                score=0.0,
+                passed=False,
+                method="strict_string_equality",
+                details={"reason": "Invalid non-string model response.", "invalid_response": True},
+            )
+
+        pred_clean = prediction.strip() if strip_whitespace else prediction
+        ref_clean = reference.strip() if strip_whitespace else reference
+        if not case_sensitive:
+            pred_clean = pred_clean.lower()
+            ref_clean = ref_clean.lower()
         is_match = pred_clean == ref_clean
 
         return MetricResult(
             name=self.name,
             score=1.0 if is_match else 0.0,
             passed=is_match,
-            method="strict_string_equality",
+            method="strict_string_equality" if case_sensitive else "case_insensitive_exact_match",
             details={
                 "prediction_length": len(pred_clean),
                 "reference_length": len(ref_clean),
+                "empty_output": not bool(prediction.strip()),
+                "case_sensitive": case_sensitive,
+                "strip_whitespace": strip_whitespace,
                 "matched": is_match,
             },
         )

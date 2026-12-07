@@ -110,7 +110,7 @@ class EngineRegistry:
             provider = judge_provider or self.provider_registry.get("ollama")
             return LocalJudgeEvaluator(provider=provider, judge_model="qwen2.5:3b")
         elif eid in ("semantic_similarity", "semantic", "embedding_similarity"):
-            return SemanticSimilarityEvaluator()
+            return SemanticSimilarityEvaluator(use_embeddings=True)
         elif eid in ("keyword_presence", "keywords", "keyword"):
             return KeywordPresenceEvaluator()
         elif eid in ("numeric_tolerance", "numeric"):

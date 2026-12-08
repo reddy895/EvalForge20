@@ -24,8 +24,10 @@ export const MultiModelComparisonTable: React.FC<MultiModelComparisonTableProps>
   const isMultiModel = modelSummaries.length > 1;
 
   // Identify highest accuracy and lowest latency (for highlighting differences without declaring a universal winner)
-  const accuracies = modelSummaries.map((m) => m.pass_rate);
-  const maxAccuracy = Math.max(...accuracies);
+  const validAccuracies = modelSummaries
+    .map((m) => m.pass_rate)
+    .filter((v): v is number => v !== null && v !== undefined);
+  const maxAccuracy = validAccuracies.length > 0 ? Math.max(...validAccuracies) : null;
 
   const validLatencies = modelSummaries
     .map((m) => m.avg_latency_ms)
@@ -71,7 +73,8 @@ export const MultiModelComparisonTable: React.FC<MultiModelComparisonTableProps>
       {/* Side-by-side Scorecard Grid / Table */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
         {modelSummaries.map((m) => {
-          const isHighestAcc = isMultiModel && m.pass_rate === maxAccuracy && maxAccuracy > 0;
+          const isHighestAcc =
+            isMultiModel && maxAccuracy !== null && m.pass_rate === maxAccuracy && maxAccuracy > 0;
           const isLowestLat = isMultiModel && minLatency !== null && m.avg_latency_ms === minLatency;
 
           return (
@@ -108,13 +111,21 @@ export const MultiModelComparisonTable: React.FC<MultiModelComparisonTableProps>
                   <div className="flex justify-between items-baseline mb-1">
                     <span className="text-xs font-medium text-slate-600">Pass Rate</span>
                     <span className="text-sm font-bold text-slate-900 font-mono">
-                      {m.pass_rate.toFixed(1)}%
+                      {m.pass_rate !== null && m.pass_rate !== undefined
+                        ? `${m.pass_rate.toFixed(1)}%`
+                        : 'Unavailable'}
                     </span>
                   </div>
                   <div className="w-full bg-slate-200 rounded-full h-2 overflow-hidden">
                     <div
-                      className="bg-blue-600 h-full rounded-full transition-all"
-                      style={{ width: `${Math.min(100, Math.max(0, m.pass_rate))}%` }}
+                      className="bg-teal-600 h-full rounded-full transition-all"
+                      style={{
+                        width: `${
+                          m.pass_rate !== null && m.pass_rate !== undefined
+                            ? Math.min(100, Math.max(0, m.pass_rate))
+                            : 0
+                        }%`,
+                      }}
                     />
                   </div>
                 </div>

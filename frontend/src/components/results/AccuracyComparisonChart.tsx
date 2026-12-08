@@ -35,12 +35,15 @@ export const AccuracyComparisonChart: React.FC<AccuracyComparisonChartProps> = (
     const accuracyVal =
       m.metrics.accuracy !== undefined && m.metrics.accuracy !== null
         ? Number((m.metrics.accuracy * (m.metrics.accuracy <= 1.0 ? 100 : 1)).toFixed(1))
-        : Number(m.pass_rate.toFixed(1));
+        : m.pass_rate !== null && m.pass_rate !== undefined
+        ? Number(m.pass_rate.toFixed(1))
+        : null;
 
     return {
       name: m.name || m.model_id,
       model_id: m.model_id,
-      accuracy: accuracyVal,
+      accuracy: accuracyVal ?? 0,
+      hasValue: accuracyVal !== null,
       passed: m.passed_cases,
       total: m.total_cases,
     };

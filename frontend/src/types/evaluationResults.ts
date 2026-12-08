@@ -23,19 +23,29 @@ export interface ModelSummary {
   generation_config?: Record<string, unknown>;
   total_cases: number;
   completed_cases: number;
+  evaluated_cases?: number;
   passed_cases: number;
   failed_cases: number;
-  pass_rate: number; // percentage 0 - 100
+  error_cases?: number;
+  skipped_cases?: number;
+  error_categories?: Record<string, number>;
+  execution_success_rate?: number | null;
+  pass_rate: number | null; // percentage 0 - 100 or null when unavailable/all-failed
   avg_latency_ms: number | null;
   median_latency_ms?: number | null;
   p95_latency_ms?: number | null;
   tokens_per_second?: number | null;
   status: string;
+  metric_status?: Record<string, 'measured' | 'genuine_zero' | 'unavailable' | 'failed' | string>;
   metrics: Record<string, number | null | undefined>;
 }
 
 export interface EvaluatorScoreDetail {
   name?: string;
+  evaluator_id?: string;
+  strategy?: string;
+  version?: string;
+  config?: Record<string, unknown>;
   score?: number | null;
   passed?: boolean;
   method?: string;
@@ -46,16 +56,30 @@ export interface TestCaseResult {
   case_id: string;
   case_index?: number;
   model_id: string;
+  raw_model_id?: string;
+  resolved_model?: string;
+  provider?: string;
   prompt: string;
   expected_output?: string | null;
   actual_output?: string | null;
   passed: boolean;
+  inference_status?: 'completed' | 'error' | 'timeout' | string;
+  inference_started_at?: string;
+  inference_completed_at?: string;
   latency_ms?: number | null;
+  error_latency_ms?: number | null;
+  prompt_tokens?: number | null;
+  completion_tokens?: number | null;
+  total_tokens?: number | null;
   tokens_per_second?: number | null;
+  eval_duration_ms?: number | null;
+  load_duration_ms?: number | null;
+  telemetry_available?: boolean;
   assertion_type?: string;
   evaluators?: Record<string, EvaluatorScoreDetail>;
   metrics?: Record<string, unknown>;
   error_message?: string | null;
+  scoring_error?: string | null;
   created_at?: string;
 }
 
@@ -86,9 +110,12 @@ export interface EvaluationResultsData {
   evaluators: string[];
   total_cases: number;
   completed_cases: number;
+  evaluated_cases?: number;
   passed_cases: number;
   failed_cases: number;
-  pass_rate: number;
+  error_cases?: number;
+  skipped_cases?: number;
+  pass_rate: number | null;
   avg_latency_ms: number | null;
   median_latency_ms?: number | null;
   p95_latency_ms?: number | null;

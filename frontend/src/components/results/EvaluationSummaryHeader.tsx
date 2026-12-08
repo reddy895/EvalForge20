@@ -218,7 +218,12 @@ export const EvaluationSummaryHeader: React.FC<EvaluationSummaryHeaderProps> = (
             <span className="text-xs font-medium text-slate-500">/ {data.total_cases} completed</span>
           </div>
           <div className="text-[11px] font-medium text-slate-500 mt-0.5">
-            Pass Rate: <span className="font-bold text-emerald-600">{data.pass_rate.toFixed(1)}%</span>
+            Pass Rate:{' '}
+            {data.pass_rate !== null && data.pass_rate !== undefined ? (
+              <span className="font-bold text-teal-700">{data.pass_rate.toFixed(1)}%</span>
+            ) : (
+              <span className="font-semibold text-slate-400">Unavailable</span>
+            )}
           </div>
         </div>
 

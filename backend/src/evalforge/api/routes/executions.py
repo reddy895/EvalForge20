@@ -21,6 +21,28 @@ logger = get_logger("evalforge.api.routes.executions")
 router = APIRouter(prefix="/executions", tags=["executions"])
 
 
+def _first_not_none(mapping: dict[str, Any], *keys: str) -> Any:
+    """Return the first non-None value for any key without treating 0.0 as missing."""
+    for key in keys:
+        if key in mapping and mapping[key] is not None:
+            return mapping[key]
+    return None
+
+
+def _classify_metric_status(value: Any, *, has_failures: bool = False, all_failed: bool = False) -> str:
+    """Distinguish valid zero scores from missing/unavailable or execution-failed metrics."""
+    if all_failed and value is None:
+        return "failed"
+    if value is None:
+        return "unavailable"
+    try:
+        if float(value) == 0.0:
+            return "failed" if all_failed and has_failures else "genuine_zero"
+    except (TypeError, ValueError):
+        return "unavailable"
+    return "measured"
+
+
 @router.post("")
 async def trigger_execution(
     payload: ExecutionTriggerRequest, background_tasks: BackgroundTasks
@@ -264,10 +286,10 @@ async def get_execution_results(execution_id: str) -> dict[str, Any]:
                         })
 
                     summary_metrics = full_run.summary_metrics or {}
-                    tps_overall = summary_metrics.get("avg_tokens_per_second") or summary_metrics.get("avg_throughput_tok_s")
-                    exact_match_score = summary_metrics.get("metric_averages", {}).get("exact_match")
-                    if exact_match_score is None and full_run.pass_rate is not None:
-                        exact_match_score = full_run.pass_rate
+                    metric_avgs = summary_metrics.get("metric_averages") or {}
+                    tps_overall = _first_not_none(summary_metrics, "avg_tokens_per_second", "avg_throughput_tok_s")
+                    exact_match_score = _first_not_none(metric_avgs, "exact_match")
+                    run_all_failed = full_run.status.upper() == "FAILED" or (full_run.completed_cases == 0 and full_run.failed_cases > 0)
 
                     model_summary = {
                         "model_id": full_run.model_id,
@@ -276,12 +298,18 @@ async def get_execution_results(execution_id: str) -> dict[str, Any]:
                         "completed_cases": full_run.completed_cases,
                         "passed_cases": full_run.passed_cases,
                         "failed_cases": full_run.failed_cases,
-                        "pass_rate": round(full_run.pass_rate * 100, 2) if full_run.pass_rate is not None else 0.0,
+                        "pass_rate": round(full_run.pass_rate * 100, 2) if full_run.pass_rate is not None else None,
                         "avg_latency_ms": full_run.avg_latency_ms,
-                        "median_latency_ms": summary_metrics.get("p50_latency_ms") or summary_metrics.get("median_latency_ms"),
+                        "median_latency_ms": _first_not_none(summary_metrics, "p50_latency_ms", "median_latency_ms"),
                         "p95_latency_ms": summary_metrics.get("p95_latency_ms"),
                         "tokens_per_second": tps_overall,
                         "status": full_run.status.upper(),
+                        "metric_status": {
+                            "pass_rate": _classify_metric_status(full_run.pass_rate, has_failures=full_run.failed_cases > 0, all_failed=run_all_failed),
+                            "avg_latency_ms": _classify_metric_status(full_run.avg_latency_ms, has_failures=full_run.failed_cases > 0, all_failed=run_all_failed),
+                            "tokens_per_second": _classify_metric_status(tps_overall),
+                            "exact_match": _classify_metric_status(exact_match_score),
+                        },
                         "metrics": {
                             "exact_match": exact_match_score,
                             "accuracy": full_run.pass_rate,
@@ -306,7 +334,7 @@ async def get_execution_results(execution_id: str) -> dict[str, Any]:
                         "completed_cases": full_run.completed_cases,
                         "passed_cases": full_run.passed_cases,
                         "failed_cases": full_run.failed_cases,
-                        "pass_rate": round(full_run.pass_rate * 100, 2) if full_run.pass_rate is not None else 0.0,
+                        "pass_rate": round(full_run.pass_rate * 100, 2) if full_run.pass_rate is not None else None,
                         "avg_latency_ms": full_run.avg_latency_ms,
                         "median_latency_ms": summary_metrics.get("p50_latency_ms"),
                         "p95_latency_ms": summary_metrics.get("p95_latency_ms"),
@@ -345,7 +373,7 @@ async def get_execution_results(execution_id: str) -> dict[str, Any]:
                 "completed_cases": exec_rec.completed_steps,
                 "passed_cases": 0,
                 "failed_cases": 0,
-                "pass_rate": 0.0,
+                "pass_rate": None,
                 "avg_latency_ms": None,
                 "total_duration_ms": None,
                 "created_at": exec_rec.started_at.isoformat() if exec_rec.started_at else None,
@@ -416,22 +444,22 @@ async def get_execution_results(execution_id: str) -> dict[str, Any]:
         pass_rate_val = metrics.get("pass_rate")
         pass_rate_pct = round(pass_rate_val * 100, 2) if pass_rate_val is not None else None
 
-        # Exact match and accuracy metrics extraction
-        exact_match_score = metrics.get("exact_match")
-        accuracy_score = metrics.get("accuracy") or metrics.get("accuracy_score")
+        # Exact match and accuracy metrics extraction without discarding 0.0 scores
+        exact_match_score = _first_not_none(metrics, "exact_match")
+        accuracy_score = _first_not_none(metrics, "accuracy", "accuracy_score")
         if accuracy_score is None and pass_rate_val is not None:
             accuracy_score = pass_rate_val
-        if exact_match_score is None and "exact_match" in ev_ids:
+        if exact_match_score is None and "exact_match" in ev_ids and evaluated_c > 0:
             exact_match_score = pass_rate_val
 
-        # Measured throughput from token metrics or case timings
-        tps_val = metrics.get("tokens_per_second") or metrics.get("avg_tokens_per_second") or metrics.get("avg_throughput_tok_s")
+        # Measured throughput from verified token metrics or case timings
+        tps_val = _first_not_none(metrics, "tokens_per_second", "avg_tokens_per_second", "avg_throughput_tok_s")
         if tps_val is None:
-            # Check individual cases for token measurements
+            # Check individual cases for verified positive token measurements
             case_tps = [
                 c.get("tokens_per_second")
                 for c in cases
-                if c.get("tokens_per_second") is not None
+                if c.get("tokens_per_second") is not None and c.get("inference_status", "completed") == "completed"
             ]
             if case_tps:
                 tps_val = round(sum(case_tps) / len(case_tps), 2)
@@ -439,6 +467,15 @@ async def get_execution_results(execution_id: str) -> dict[str, Any]:
         model_meta = params.get("model_metadata") if isinstance(params.get("model_metadata"), dict) else {}
         gen_cfg = params.get("generation_config") if isinstance(params.get("generation_config"), dict) else {}
         exec_meta = params.get("execution_metadata") if isinstance(params.get("execution_metadata"), dict) else {}
+        all_errored = total_c > 0 and evaluated_c == 0
+        avg_lat_val = metrics.get("avg_latency_ms")
+        metric_status = {
+            "pass_rate": _classify_metric_status(pass_rate_pct, has_failures=error_c > 0, all_failed=all_errored),
+            "avg_latency_ms": _classify_metric_status(avg_lat_val, has_failures=error_c > 0, all_failed=all_errored),
+            "tokens_per_second": _classify_metric_status(tps_val),
+            "exact_match": _classify_metric_status(exact_match_score, has_failures=error_c > 0, all_failed=all_errored),
+            "accuracy": _classify_metric_status(accuracy_score, has_failures=error_c > 0, all_failed=all_errored),
+        }
 
         model_summaries.append({
             "model_id": m_id,
@@ -463,11 +500,12 @@ async def get_execution_results(execution_id: str) -> dict[str, Any]:
             "error_categories": metrics.get("error_categories") or {},
             "execution_success_rate": metrics.get("execution_success_rate"),
             "pass_rate": pass_rate_pct,
-            "avg_latency_ms": metrics.get("avg_latency_ms"),
-            "median_latency_ms": metrics.get("median_latency_ms") or metrics.get("p50_latency_ms"),
+            "avg_latency_ms": avg_lat_val,
+            "median_latency_ms": _first_not_none(metrics, "median_latency_ms", "p50_latency_ms"),
             "p95_latency_ms": metrics.get("p95_latency_ms"),
             "tokens_per_second": tps_val,
             "status": exp.status,
+            "metric_status": metric_status,
             "metrics": {
                 **{k: v for k, v in metrics.items() if k not in ("total_cases", "passed_cases", "pass_rate", "avg_latency_ms")},
                 "accuracy": accuracy_score,

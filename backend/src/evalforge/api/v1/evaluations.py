@@ -234,8 +234,8 @@ async def get_evaluation_results(
         m_dict = c.metrics or {}
         u_dict = c.token_usage or {}
         ass_type = m_dict.get("_assertion_type") or u_dict.get("assertion_type") or "exact_match"
-        tps = u_dict.get("tokens_per_second") or m_dict.get("_tokens_per_second")
-        load_ms = u_dict.get("load_duration_ms") or m_dict.get("_load_duration_ms")
+        tps = u_dict.get("tokens_per_second") if u_dict.get("tokens_per_second") is not None else m_dict.get("_tokens_per_second")
+        load_ms = u_dict.get("load_duration_ms") if u_dict.get("load_duration_ms") is not None else m_dict.get("_load_duration_ms")
         case_latency = (
             c.latency_ms
             if (c.latency_ms is not None and c.latency_ms > 0 and not c.error_message)

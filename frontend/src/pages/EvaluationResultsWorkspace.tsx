@@ -53,7 +53,7 @@ export const EvaluationResultsWorkspace: React.FC<EvaluationResultsWorkspaceProp
     return (
       <div className="min-h-screen bg-slate-50 flex flex-col items-center justify-center p-6 text-slate-800">
         <div className="bg-white p-8 rounded-2xl border border-slate-200 shadow-sm flex flex-col items-center max-w-md w-full text-center">
-          <Loader2 className="w-10 h-10 text-indigo-600 animate-spin mb-4" />
+          <Loader2 className="w-10 h-10 text-teal-600 animate-spin mb-4" />
           <h2 className="text-lg font-semibold text-slate-900">Loading Evaluation Results</h2>
           <p className="text-xs text-slate-500 mt-1 mb-6">
             Fetching benchmark metrics, test cases, and model telemetry for run:
@@ -87,7 +87,7 @@ export const EvaluationResultsWorkspace: React.FC<EvaluationResultsWorkspaceProp
           <div className="flex items-center gap-3 w-full">
             <button
               onClick={refresh}
-              className="flex-1 inline-flex items-center justify-center gap-2 px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-xs font-semibold shadow-xs"
+              className="flex-1 inline-flex items-center justify-center gap-2 px-4 py-2 bg-teal-600 hover:bg-teal-700 text-white rounded-lg text-xs font-semibold shadow-xs"
             >
               <RefreshCw className="w-3.5 h-3.5" /> Retry
             </button>
@@ -115,7 +115,7 @@ export const EvaluationResultsWorkspace: React.FC<EvaluationResultsWorkspaceProp
           </p>
           <button
             onClick={onBackToPlayground}
-            className="inline-flex items-center gap-2 px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-xs font-semibold shadow-xs"
+            className="inline-flex items-center gap-2 px-4 py-2 bg-teal-600 hover:bg-teal-700 text-white rounded-lg text-xs font-semibold shadow-xs"
           >
             <ArrowLeft className="w-3.5 h-3.5" /> Back to Playground
           </button>
@@ -139,6 +139,31 @@ export const EvaluationResultsWorkspace: React.FC<EvaluationResultsWorkspaceProp
       <main className="max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 mt-6 space-y-6">
         {/* Live Execution Stream Banner */}
         <LiveExecutionBanner progress={progress} isLive={isLive} />
+
+        {/* Run Error / Incompatibility Diagnostic Alert */}
+        {data.error_message && (
+          <div className="bg-rose-50 border border-rose-200 rounded-xl px-4 py-3 flex items-start gap-2.5 text-xs text-rose-800">
+            <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+            <div>
+              <div className="font-semibold">Execution Error Detected</div>
+              <div className="mt-0.5 text-rose-700">{data.error_message}</div>
+            </div>
+          </div>
+        )}
+
+        {data.compatibility && !data.compatibility.all_compatible && data.compatibility.warnings.length > 0 && (
+          <div className="bg-amber-50 border border-amber-200 rounded-xl px-4 py-3 flex items-start gap-2.5 text-xs text-amber-900">
+            <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+            <div>
+              <div className="font-semibold">Model Comparison Compatibility Notice</div>
+              <ul className="mt-1 space-y-0.5 list-disc list-inside text-amber-800">
+                {data.compatibility.warnings.map((w, idx) => (
+                  <li key={idx}>{w}</li>
+                ))}
+              </ul>
+            </div>
+          </div>
+        )}
 
         {/* View Section Tabs */}
         <div className="flex items-center justify-between border-b border-slate-200 pb-3">

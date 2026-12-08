@@ -19,13 +19,13 @@
   /* Borders & Dividers */
   --border-default: #E2E8F0;     /* Standard borders */
   --border-subtle: #F1F5F9;      /* Subtle dividers */
-  --border-focus: #2563EB;       /* Active focus outlines */
+  --border-focus: #0D9488;       /* Active focus outlines */
 
   /* Primary Accent & Brand */
-  --accent-primary: #2563EB;     /* Blue primary accent */
-  --accent-hover: #1D4ED8;       /* Primary button hover */
-  --accent-subtle: #EFF6FF;      /* Light blue badge/selection background */
-  --accent-border: #BFDBFE;      /* Light blue boundary */
+  --accent-primary: #0D9488;     /* Teal primary accent */
+  --accent-hover: #0F766E;       /* Primary button hover */
+  --accent-subtle: #F0FDFA;      /* Light teal badge/selection background */
+  --accent-border: #99F6E4;      /* Light teal boundary */
 
   /* Semantic Feedback */
   --status-success: #16A34A;     /* Green */

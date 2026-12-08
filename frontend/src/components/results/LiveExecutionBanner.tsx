@@ -32,33 +32,33 @@ export const LiveExecutionBanner: React.FC<LiveExecutionBannerProps> = ({
   };
 
   return (
-    <div className="bg-blue-50/80 border-b border-blue-200/90 px-6 py-4 select-none">
+    <div className="bg-teal-50/80 border-b border-teal-200/90 px-6 py-4 select-none">
       <div className="flex flex-wrap items-center justify-between gap-4">
         {/* Left: Stage info & Model Indicator */}
         <div className="flex items-center gap-3">
-          <div className="w-8 h-8 rounded-lg bg-blue-600 text-white flex items-center justify-center shrink-0 shadow-xs">
-            <Activity className="w-4 h-4 animate-pulse" />
+          <div className="w-8 h-8 rounded-lg bg-teal-600 text-white flex items-center justify-center shrink-0 shadow-xs">
+            <Activity className="w-4 h-4" />
           </div>
 
           <div>
             <div className="flex items-center gap-2">
-              <span className="text-xs font-bold text-blue-900 tracking-wide uppercase">
+              <span className="text-xs font-bold text-teal-900 tracking-wide uppercase">
                 {isLive ? 'Evaluation in Progress' : 'Execution Status'}
               </span>
               {progress.current_model && (
-                <span className="inline-flex items-center gap-1 text-[11px] font-mono font-medium px-2 py-0.5 bg-blue-100 text-blue-800 rounded border border-blue-200">
+                <span className="inline-flex items-center gap-1 text-[11px] font-mono font-medium px-2 py-0.5 bg-teal-100 text-teal-800 rounded border border-teal-200">
                   <Cpu className="w-3 h-3" />
                   {progress.current_model}
                 </span>
               )}
               {progress.current_evaluator && (
-                <span className="text-[11px] font-mono px-2 py-0.5 bg-indigo-100 text-indigo-800 rounded border border-indigo-200">
+                <span className="text-[11px] font-mono px-2 py-0.5 bg-slate-100 text-slate-700 rounded border border-slate-200">
                   {progress.current_evaluator}
                 </span>
               )}
             </div>
 
-            <p className="text-xs font-medium text-blue-950 mt-0.5 line-clamp-1">
+            <p className="text-xs font-medium text-teal-950 mt-0.5 line-clamp-1">
               {progress.stage}
             </p>
           </div>
@@ -68,30 +68,30 @@ export const LiveExecutionBanner: React.FC<LiveExecutionBannerProps> = ({
         <div className="flex items-center gap-4">
           <div className="flex flex-col items-end">
             <div className="flex items-center gap-2">
-              <span className="text-xs font-semibold text-blue-950 font-mono">
+              <span className="text-xs font-semibold text-teal-950 font-mono">
                 {progress.completed_steps}/{progress.total_steps}
               </span>
-              <span className="text-xs font-bold text-blue-700 font-mono">
+              <span className="text-xs font-bold text-teal-700 font-mono">
                 ({progress.progress_percentage.toFixed(0)}%)
               </span>
             </div>
-            <div className="w-44 bg-blue-200/80 rounded-full h-2 mt-1.5 overflow-hidden">
+            <div className="w-44 bg-teal-200/80 rounded-full h-2 mt-1.5 overflow-hidden">
               <div
-                className="bg-blue-600 h-full rounded-full transition-all duration-300 ease-out"
+                className="bg-teal-600 h-full rounded-full transition-all duration-300 ease-out"
                 style={{ width: `${Math.min(100, Math.max(0, progress.progress_percentage))}%` }}
               />
             </div>
           </div>
 
-          <div className="flex items-center gap-1.5 px-2.5 py-1 bg-white/80 border border-blue-200 rounded-lg text-xs font-mono font-medium text-slate-700 shadow-2xs">
-            <Clock className="w-3.5 h-3.5 text-blue-600" />
+          <div className="flex items-center gap-1.5 px-2.5 py-1 bg-white/90 border border-teal-200 rounded-lg text-xs font-mono font-medium text-slate-700 shadow-2xs">
+            <Clock className="w-3.5 h-3.5 text-teal-600" />
             <span>{formatElapsed(progress.elapsed_time_seconds)}</span>
           </div>
 
           {progress.logs.length > 0 && (
             <button
               onClick={() => setShowLogs(!showLogs)}
-              className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-blue-800 bg-white/80 hover:bg-white border border-blue-200 rounded-lg transition-colors cursor-pointer"
+              className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-teal-800 bg-white/90 hover:bg-white border border-teal-200 rounded-lg transition-colors cursor-pointer"
             >
               <Terminal className="w-3.5 h-3.5" />
               <span>Logs ({progress.logs.length})</span>

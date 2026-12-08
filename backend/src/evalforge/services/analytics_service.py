@@ -1,5 +1,6 @@
 """Analytics service aggregating system telemetry, evaluation metrics, and verified Git history."""
 
+import json
 import os
 import subprocess
 import time
@@ -11,6 +12,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.evalforge.core.logging import get_logger
+from src.evalforge.database.models import ExperimentRecord
 from src.evalforge.evaluators.aggregator import compute_percentile
 from src.evalforge.providers.registry import get_provider_registry
 from src.evalforge.services.model_service import ModelService
@@ -399,7 +401,71 @@ class AnalyticsService:
         )
         runs = q.scalars().all()
         if not runs:
-            return []
+            exp_rows = (
+                await db.execute(
+                    select(ExperimentRecord)
+                    .where(ExperimentRecord.status == "COMPLETED")
+                    .order_by(ExperimentRecord.created_at.desc())
+                )
+            ).scalars().all()
+            if not exp_rows:
+                return []
+            all_models = await ModelService.get_all_models()
+            model_names = {m.id: m.name for m in all_models}
+            for m in all_models:
+                if m.model_identifier:
+                    model_names[m.model_identifier] = m.name
+            best_exps: dict[str, dict[str, Any]] = {}
+            for exp in exp_rows:
+                params = json.loads(exp.parameters_json or "{}")
+                metrics = json.loads(exp.metrics_json or "{}")
+                provider_val = params.get("provider") or "ollama"
+                is_mock = provider_val == "mock" or exp.model_identifier.startswith("mock-")
+                if is_mock and not include_mock:
+                    continue
+                pass_rate_frac = metrics.get("pass_rate")
+                avg_lat = metrics.get("avg_latency_ms")
+                if pass_rate_frac is None:
+                    continue
+                cur = best_exps.get(exp.model_identifier)
+                if cur is None or pass_rate_frac > cur["pass_rate_frac"]:
+                    best_exps[exp.model_identifier] = {
+                        "model_id": exp.model_identifier,
+                        "model_name": model_names.get(exp.model_identifier, exp.model_identifier),
+                        "benchmark_name": params.get("dataset_name") or exp.dataset_id or "Workflow Benchmark",
+                        "pass_rate_frac": float(pass_rate_frac),
+                        "quality_score": round(float(pass_rate_frac) * 100.0, 1),
+                        "pass_rate": round(float(pass_rate_frac) * 100.0, 1),
+                        "median_latency_ms": metrics.get("median_latency_ms") if metrics.get("median_latency_ms") is not None else avg_lat,
+                        "p95_latency_ms": metrics.get("p95_latency_ms"),
+                        "avg_latency_ms": avg_lat,
+                        "tokens_per_second": metrics.get("tokens_per_second"),
+                        "total_cases": metrics.get("total_cases") or len(params.get("cases", [])),
+                        "provider": provider_val,
+                        "run_status": exp.status,
+                        "timestamp": exp.created_at.isoformat() if exp.created_at else None,
+                    }
+            if not best_exps:
+                return []
+            exp_entries = generate_leaderboard(list(best_exps.values()))
+            return [
+                {
+                    "rank": e.rank,
+                    "model_id": e.model_id,
+                    "model_name": e.model_name,
+                    "benchmark_name": e.benchmark_name,
+                    "quality_score": e.quality_score,
+                    "median_latency_ms": e.median_latency_ms,
+                    "p95_latency_ms": e.p95_latency_ms,
+                    "tokens_per_second": e.tokens_per_second,
+                    "pass_rate_percent": e.pass_rate_percent,
+                    "sample_count": e.sample_count,
+                    "provider": e.provider,
+                    "run_status": e.run_status,
+                    "timestamp": e.timestamp,
+                }
+                for e in exp_entries
+            ]
 
         all_models = await ModelService.get_all_models()
         model_names = {m.id: m.name for m in all_models}
@@ -524,18 +590,43 @@ class AnalyticsService:
             .limit(50)
         )
         runs = q.scalars().all()
-        return [
-            {
-                "run_id": r.id,
-                "date": r.created_at.strftime("%Y-%m-%d %H:%M") if r.created_at else "Unknown",
-                "model_id": r.model_id,
-                "model_name": r.name,
-                "pass_rate": round((r.pass_rate or 0.0) * 100.0, 1),
-                "latency_ms": round(r.avg_latency_ms or 0.0, 1),
-                "total_cases": r.total_cases,
-            }
-            for r in runs
-        ]
+        if runs:
+            return [
+                {
+                    "run_id": r.id,
+                    "date": r.created_at.strftime("%Y-%m-%d %H:%M") if r.created_at else "Unknown",
+                    "model_id": r.model_id,
+                    "model_name": r.name,
+                    "pass_rate": round(r.pass_rate * 100.0, 1) if r.pass_rate is not None else None,
+                    "latency_ms": round(r.avg_latency_ms, 1) if r.avg_latency_ms is not None else None,
+                    "total_cases": r.total_cases,
+                }
+                for r in runs
+            ]
+
+        exp_rows = (
+            await db.execute(
+                select(ExperimentRecord)
+                .where(ExperimentRecord.status == "COMPLETED")
+                .order_by(ExperimentRecord.created_at.asc())
+                .limit(50)
+            )
+        ).scalars().all()
+        points = []
+        for exp in exp_rows:
+            metrics = json.loads(exp.metrics_json or "{}")
+            pr = metrics.get("pass_rate")
+            lat = metrics.get("avg_latency_ms")
+            points.append({
+                "run_id": exp.execution_id or exp.id,
+                "date": exp.created_at.strftime("%Y-%m-%d %H:%M") if exp.created_at else "Unknown",
+                "model_id": exp.model_identifier,
+                "model_name": exp.name,
+                "pass_rate": round(float(pr) * 100.0, 1) if pr is not None else None,
+                "latency_ms": round(float(lat), 1) if lat is not None else None,
+                "total_cases": metrics.get("total_cases") or 0,
+            })
+        return points
 
     @classmethod
     async def get_latency_distribution(

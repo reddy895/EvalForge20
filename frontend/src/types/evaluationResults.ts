@@ -2,6 +2,23 @@
  * Comprehensive TypeScript types for the dedicated Evaluation Results workspace.
  */
 
+export interface EvaluatorBreakdownItem {
+  evaluator: string;
+  strategy: string;
+  mean_score: number | null;
+  pass_rate: number | null;
+  passed_count: number;
+  evaluated_count: number;
+  skipped_count: number;
+  error_count: number;
+  metric_status?: string;
+}
+
+export interface RunCompatibilitySummary {
+  all_compatible: boolean;
+  warnings: string[];
+}
+
 export interface ModelSummaryMetadata {
   display_name?: string;
   provider?: string | null;
@@ -37,6 +54,7 @@ export interface ModelSummary {
   tokens_per_second?: number | null;
   status: string;
   metric_status?: Record<string, 'measured' | 'genuine_zero' | 'unavailable' | 'failed' | string>;
+  evaluator_breakdown?: Record<string, EvaluatorBreakdownItem>;
   metrics: Record<string, number | null | undefined>;
 }
 
@@ -108,6 +126,7 @@ export interface EvaluationResultsData {
   dataset_name: string;
   models: string[];
   evaluators: string[];
+  compatibility?: RunCompatibilitySummary;
   total_cases: number;
   completed_cases: number;
   evaluated_cases?: number;

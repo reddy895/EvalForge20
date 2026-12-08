@@ -467,6 +467,60 @@ async def get_execution_results(execution_id: str) -> dict[str, Any]:
         model_meta = params.get("model_metadata") if isinstance(params.get("model_metadata"), dict) else {}
         gen_cfg = params.get("generation_config") if isinstance(params.get("generation_config"), dict) else {}
         exec_meta = params.get("execution_metadata") if isinstance(params.get("execution_metadata"), dict) else {}
+
+        # Per-evaluator score breakdown scoped strictly to this model's cases
+        evaluator_breakdown: dict[str, dict[str, Any]] = {}
+        for ev_name in ev_ids:
+            scores_list: list[float] = []
+            passed_ev = 0
+            eval_count_ev = 0
+            skipped_ev = 0
+            err_ev = 0
+            strategy_ev: str | None = None
+            for c in cases:
+                ev_map = c.get("evaluators")
+                if not isinstance(ev_map, dict) or ev_name not in ev_map:
+                    continue
+                entry = ev_map[ev_name] or {}
+                if strategy_ev is None and entry.get("strategy"):
+                    strategy_ev = str(entry["strategy"])
+                method_ev = entry.get("method")
+                if method_ev == "skipped_due_to_inference_error":
+                    skipped_ev += 1
+                    continue
+                if method_ev == "evaluator_error":
+                    err_ev += 1
+                    continue
+                if isinstance(entry.get("details"), dict) and entry["details"].get("unavailable"):
+                    skipped_ev += 1
+                    continue
+                eval_count_ev += 1
+                if entry.get("passed"):
+                    passed_ev += 1
+                if entry.get("score") is not None:
+                    try:
+                        scores_list.append(float(entry["score"]))
+                    except (TypeError, ValueError):
+                        pass
+
+            mean_ev = round(sum(scores_list) / len(scores_list), 4) if scores_list else _first_not_none(metrics, ev_name)
+            ev_pass_rate = round((passed_ev / eval_count_ev) * 100, 2) if eval_count_ev > 0 else None
+            evaluator_breakdown[ev_name] = {
+                "evaluator": ev_name,
+                "strategy": strategy_ev or "deterministic",
+                "mean_score": mean_ev,
+                "pass_rate": ev_pass_rate,
+                "passed_count": passed_ev,
+                "evaluated_count": eval_count_ev,
+                "skipped_count": skipped_ev,
+                "error_count": err_ev,
+                "metric_status": _classify_metric_status(
+                    mean_ev,
+                    has_failures=(err_ev + skipped_ev) > 0,
+                    all_failed=(eval_count_ev == 0 and (err_ev + skipped_ev) > 0),
+                ),
+            }
+
         all_errored = total_c > 0 and evaluated_c == 0
         avg_lat_val = metrics.get("avg_latency_ms")
         metric_status = {
@@ -506,6 +560,7 @@ async def get_execution_results(execution_id: str) -> dict[str, Any]:
             "tokens_per_second": tps_val,
             "status": exp.status,
             "metric_status": metric_status,
+            "evaluator_breakdown": evaluator_breakdown,
             "metrics": {
                 **{k: v for k, v in metrics.items() if k not in ("total_cases", "passed_cases", "pass_rate", "avg_latency_ms")},
                 "accuracy": accuracy_score,
@@ -568,6 +623,42 @@ async def get_execution_results(execution_id: str) -> dict[str, Any]:
         or "Workflow Evaluation Dataset"
     )
 
+    # Compatibility audit across multiple model summaries
+    compatibility_warnings: list[str] = []
+    if len(model_summaries) >= 2:
+        dataset_sigs = {
+            (s.get("execution_metadata") or {}).get("dataset_id")
+            or (s.get("execution_metadata") or {}).get("dataset_name")
+            for s in model_summaries
+        }
+        if len(dataset_sigs) > 1:
+            compatibility_warnings.append("Models were evaluated on different datasets; direct score comparison may mislead.")
+        evaluator_sigs = {
+            tuple(sorted((s.get("evaluator_breakdown") or {}).keys()))
+            for s in model_summaries
+        }
+        if len(evaluator_sigs) > 1:
+            compatibility_warnings.append("Models used different evaluator sets; align evaluators before comparing aggregate scores.")
+        gen_sigs = {
+            json.dumps(
+                {
+                    k: v
+                    for k, v in (s.get("generation_config") or {}).items()
+                    if k != "timeout_seconds" and v is not None
+                },
+                sort_keys=True,
+                default=str,
+            )
+            for s in model_summaries
+        }
+        if len(gen_sigs) > 1:
+            compatibility_warnings.append("Models used differing decoding configurations (temperature, max_tokens, seed, or system_prompt).")
+        incomplete_models = [s["model_id"] for s in model_summaries if s.get("status") != "COMPLETED"]
+        if incomplete_models:
+            compatibility_warnings.append(
+                f"Non-completed or partial execution detected for: {', '.join(incomplete_models)}."
+            )
+
     return {
         "id": execution_id,
         "execution_id": execution_id,
@@ -576,6 +667,10 @@ async def get_execution_results(execution_id: str) -> dict[str, Any]:
         "dataset_name": dataset_name_resolved,
         "models": model_names,
         "evaluators": sorted(all_evaluators),
+        "compatibility": {
+            "all_compatible": len(compatibility_warnings) == 0,
+            "warnings": compatibility_warnings,
+        },
         "total_cases": total_cases_count,
         "completed_cases": completed_cases_count,
         "evaluated_cases": evaluated_cases_count,

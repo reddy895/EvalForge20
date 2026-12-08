@@ -57,7 +57,7 @@ export const GroupedMetricComparisonChart: React.FC<GroupedMetricComparisonChart
     return (
       <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-2xs">
         <div className="flex items-center gap-2 mb-3">
-          <div className="w-7 h-7 rounded-lg bg-indigo-50 text-indigo-600 flex items-center justify-center">
+          <div className="w-7 h-7 rounded-lg bg-teal-50 text-teal-600 flex items-center justify-center">
             <SlidersHorizontal className="w-4 h-4" />
           </div>
           <div>
@@ -80,7 +80,12 @@ export const GroupedMetricComparisonChart: React.FC<GroupedMetricComparisonChart
     };
 
     modelSummaries.forEach((m) => {
-      const val = m.metrics[metricKey];
+      const breakdownScore = m.evaluator_breakdown?.[metricKey]?.mean_score;
+      const metricVal = m.metrics[metricKey];
+      const val =
+        breakdownScore !== undefined && breakdownScore !== null
+          ? breakdownScore
+          : metricVal;
       if (val !== undefined && val !== null) {
         // Normalize 0.0-1.0 to 0-100%
         const normalized = val <= 1.0 ? val * 100 : val;
@@ -93,13 +98,13 @@ export const GroupedMetricComparisonChart: React.FC<GroupedMetricComparisonChart
     return row;
   });
 
-  const MODEL_COLORS = ['#2563EB', '#0D9488', '#F59E0B', '#8B5CF6', '#EC4899'];
+  const MODEL_COLORS = ['#0D9488', '#0284C7', '#F59E0B', '#0F766E', '#64748B'];
 
   return (
     <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-2xs">
       <div className="flex items-center justify-between mb-4">
         <div className="flex items-center gap-2">
-          <div className="w-7 h-7 rounded-lg bg-indigo-50 text-indigo-600 flex items-center justify-center">
+          <div className="w-7 h-7 rounded-lg bg-teal-50 text-teal-600 flex items-center justify-center">
             <SlidersHorizontal className="w-4 h-4" />
           </div>
           <div>

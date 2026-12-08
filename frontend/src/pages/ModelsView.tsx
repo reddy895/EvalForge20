@@ -27,11 +27,8 @@ export const ModelsView: React.FC = () => {
   const handleRefresh = async () => {
     setLoading(true);
     try {
-      const res = await apiFetch('/models/refresh', { method: 'POST' });
-      if (res.ok) {
-        const data = await res.json();
-        setModels(data.models || []);
-      }
+      await apiFetch('/models/refresh', { method: 'POST' });
+      await fetchModels();
     } catch (e) {
       console.error(e);
     } finally {
@@ -111,27 +108,31 @@ export const ModelsView: React.FC = () => {
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
           {models.map((model) => {
-            const testResult = testResults[model.name];
+            const modelTag = model.model_identifier || model.id || model.name;
+            const testResult = testResults[modelTag] || testResults[model.name];
             const sizeGb = model.size_bytes ? (model.size_bytes / (1024 * 1024 * 1024)).toFixed(2) : 'Unknown';
+            const installed = model.is_installed !== false;
 
             return (
               <div
-                key={model.name}
+                key={model.id || modelTag}
                 className="bg-white border border-[#E2E8F0] rounded-lg p-4 shadow-sm space-y-3 hover:border-[#CBD5E1] transition-all"
               >
                 <div className="flex items-start justify-between">
                   <div className="flex items-center gap-2">
-                    <div className="p-2 rounded-md bg-[#EFF6FF] text-[#2563EB]">
+                    <div className="p-2 rounded-md bg-teal-50 text-teal-600">
                       <Cpu className="w-4 h-4" />
                     </div>
                     <div>
-                      <div className="text-xs font-bold text-[#111827]">{model.name}</div>
+                      <div className="text-xs font-bold text-[#111827]">{model.name || modelTag}</div>
                       <div className="text-[10px] text-[#64748B] font-mono">
-                        {model.family || 'ollama'} • {sizeGb} GB
+                        {modelTag} • {model.family || 'ollama'} • {sizeGb} GB
                       </div>
                     </div>
                   </div>
-                  <Badge variant="success">Installed</Badge>
+                  <Badge variant={installed ? 'success' : 'neutral'}>
+                    {installed ? 'Installed' : 'Catalog'}
+                  </Badge>
                 </div>
 
                 <div className="bg-[#F8FAFC] border border-[#E2E8F0] rounded p-2 text-[11px] space-y-1">
@@ -141,11 +142,11 @@ export const ModelsView: React.FC = () => {
                   </div>
                   <div className="flex justify-between text-[#64748B]">
                     <span>Parameter Size:</span>
-                    <span className="font-mono text-[#111827]">{model.parameter_size || 'N/A'}</span>
+                    <span className="font-mono text-[#111827]">{model.parameter_size || model.parameter_count || 'N/A'}</span>
                   </div>
                   <div className="flex justify-between text-[#64748B]">
                     <span>Quantization:</span>
-                    <span className="font-mono text-[#111827]">{model.quantization_level || 'N/A'}</span>
+                    <span className="font-mono text-[#111827]">{model.quantization || model.quantization_level || 'N/A'}</span>
                   </div>
                 </div>
 
@@ -170,12 +171,12 @@ export const ModelsView: React.FC = () => {
                 )}
 
                 <button
-                  onClick={() => handleTestConnection(model.name)}
-                  disabled={testingModel === model.name}
+                  onClick={() => handleTestConnection(modelTag)}
+                  disabled={testingModel === modelTag}
                   className="w-full flex items-center justify-center gap-1.5 py-1.5 rounded border border-[#E2E8F0] bg-white hover:bg-[#F8FAFC] text-xs font-medium text-[#111827] transition-colors"
                 >
-                  <Zap className={`w-3.5 h-3.5 text-[#2563EB] ${testingModel === model.name ? 'animate-spin' : ''}`} />
-                  <span>{testingModel === model.name ? 'Testing...' : 'Test Connection'}</span>
+                  <Zap className={`w-3.5 h-3.5 text-teal-600 ${testingModel === modelTag ? 'animate-spin' : ''}`} />
+                  <span>{testingModel === modelTag ? 'Testing...' : 'Test Connection'}</span>
                 </button>
               </div>
             );

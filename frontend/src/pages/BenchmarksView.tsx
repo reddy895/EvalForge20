@@ -90,7 +90,7 @@ export const BenchmarksView: React.FC = () => {
                       <div className="text-[10px] text-[#64748B] font-mono">{suite.category}</div>
                     </div>
                   </div>
-                  <Badge variant="primary">{suite.sample_count || 5} cases</Badge>
+                  <Badge variant="primary">{suite.cases_count ?? suite.sample_count ?? 0} cases</Badge>
                 </div>
 
                 <p className="text-xs text-[#64748B] leading-relaxed">
@@ -100,7 +100,11 @@ export const BenchmarksView: React.FC = () => {
                 <div className="bg-[#F8FAFC] border border-[#E2E8F0] rounded p-2.5 space-y-1.5 text-[11px]">
                   <div className="flex justify-between text-[#64748B]">
                     <span>Metric Evaluator:</span>
-                    <span className="font-semibold text-[#111827]">{suite.default_evaluator || 'exact_match'}</span>
+                    <span className="font-semibold text-[#111827]">
+                      {Array.isArray(suite.default_evaluators)
+                        ? suite.default_evaluators.join(', ')
+                        : suite.default_evaluator || 'exact_match'}
+                    </span>
                   </div>
                   <div className="flex justify-between text-[#64748B]">
                     <span>License:</span>

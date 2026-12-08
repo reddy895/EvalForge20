@@ -53,13 +53,41 @@ export const LatencyComparisonChart: React.FC<LatencyComparisonChartProps> = ({
     };
   });
 
-  const BAR_COLORS = ['#6366F1', '#4F46E5', '#4338CA', '#3730A3', '#312E81'];
+  const hasAnyLatency = chartData.some((d) => d.hasValue);
+  const BAR_COLORS = ['#0D9488', '#0284C7', '#0F766E', '#0369A1', '#14B8A6'];
+
+  if (!hasAnyLatency) {
+    return (
+      <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-2xs">
+        <div className="flex items-center justify-between mb-3">
+          <div className="flex items-center gap-2">
+            <div className="w-7 h-7 rounded-lg bg-teal-50 text-teal-600 flex items-center justify-center">
+              <Clock className="w-4 h-4" />
+            </div>
+            <div>
+              <h3 className="text-sm font-bold text-slate-900">Inference Latency Comparison</h3>
+              <p className="text-[11px] text-slate-500">Average response generation time per test case (unit: ms)</p>
+            </div>
+          </div>
+          <span className="text-xs font-semibold px-2 py-0.5 bg-slate-100 text-slate-500 rounded">
+            No Telemetry
+          </span>
+        </div>
+        <div className="p-8 text-center bg-slate-50 rounded-lg border border-slate-100">
+          <p className="text-xs font-medium text-slate-700">Latency Telemetry Unavailable</p>
+          <p className="text-[11px] text-slate-500 max-w-md mx-auto mt-1">
+            No test cases completed inference cleanly. Error latencies are excluded from mean response latency.
+          </p>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-2xs">
       <div className="flex items-center justify-between mb-4">
         <div className="flex items-center gap-2">
-          <div className="w-7 h-7 rounded-lg bg-indigo-50 text-indigo-600 flex items-center justify-center">
+          <div className="w-7 h-7 rounded-lg bg-teal-50 text-teal-600 flex items-center justify-center">
             <Clock className="w-4 h-4" />
           </div>
           <div>
@@ -69,7 +97,7 @@ export const LatencyComparisonChart: React.FC<LatencyComparisonChartProps> = ({
             </p>
           </div>
         </div>
-        <span className="text-xs font-semibold px-2 py-0.5 bg-indigo-50 text-indigo-700 rounded border border-indigo-200">
+        <span className="text-xs font-semibold px-2 py-0.5 bg-teal-50 text-teal-700 rounded border border-teal-200">
           Unit: ms
         </span>
       </div>

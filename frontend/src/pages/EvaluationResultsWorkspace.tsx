@@ -259,6 +259,7 @@ export const EvaluationResultsWorkspace: React.FC<EvaluationResultsWorkspaceProp
             <MultiModelComparisonTable
               modelSummaries={data.model_summaries}
               disagreements={data.disagreements}
+              compatibility={data.compatibility}
             />
           </div>
         )}

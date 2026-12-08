@@ -77,13 +77,13 @@ export const ThroughputComparisonChart: React.FC<ThroughputComparisonChartProps>
     );
   }
 
-  const BAR_COLORS = ['#10B981', '#059669', '#047857', '#065F46', '#064E3B'];
+  const BAR_COLORS = ['#0D9488', '#0284C7', '#0F766E', '#0369A1', '#14B8A6'];
 
   return (
     <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-2xs">
       <div className="flex items-center justify-between mb-4">
         <div className="flex items-center gap-2">
-          <div className="w-7 h-7 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center">
+          <div className="w-7 h-7 rounded-lg bg-teal-50 text-teal-600 flex items-center justify-center">
             <Zap className="w-4 h-4" />
           </div>
           <div>
@@ -91,7 +91,7 @@ export const ThroughputComparisonChart: React.FC<ThroughputComparisonChartProps>
             <p className="text-[11px] text-slate-500">Inference speed measured in tokens per second</p>
           </div>
         </div>
-        <span className="text-xs font-semibold px-2 py-0.5 bg-emerald-50 text-emerald-700 rounded border border-emerald-200">
+        <span className="text-xs font-semibold px-2 py-0.5 bg-teal-50 text-teal-700 rounded border border-teal-200">
           Unit: tok/s
         </span>
       </div>

@@ -139,7 +139,7 @@ export const ExactMatchComparisonChart: React.FC<ExactMatchComparisonChartProps>
                 return null;
               }}
             />
-            <Bar dataKey="displayScore" radius={[6, 6, 0, 0]} maxBarSize={56}>
+            <Bar dataKey="displayScore" radius={[6, 6, 0, 0]} maxBarSize={56} minPointSize={2}>
               {chartData.map((d, index) => (
                 <Cell
                   key={`cell-${index}`}

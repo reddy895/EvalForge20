@@ -99,7 +99,7 @@ export const TestCaseExplorer: React.FC<TestCaseExplorerProps> = ({
       {/* Title & Export */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2">
-          <div className="w-7 h-7 rounded-lg bg-blue-50 text-blue-600 flex items-center justify-center">
+          <div className="w-7 h-7 rounded-lg bg-teal-50 text-teal-600 flex items-center justify-center">
             <ListFilter className="w-4 h-4" />
           </div>
           <div>
@@ -138,7 +138,7 @@ export const TestCaseExplorer: React.FC<TestCaseExplorerProps> = ({
             onClick={() => setStatusFilter('all')}
             className={`px-2.5 py-1 text-xs font-medium rounded-md transition-colors cursor-pointer ${
               statusFilter === 'all'
-                ? 'bg-blue-600 text-white shadow-2xs'
+                ? 'bg-teal-600 text-white shadow-2xs'
                 : 'text-slate-600 hover:text-slate-900'
             }`}
           >
@@ -241,8 +241,9 @@ export const TestCaseExplorer: React.FC<TestCaseExplorerProps> = ({
                 <th className="py-2.5 px-3 w-12 text-center text-slate-400">#</th>
                 <th className="py-2.5 px-3 w-28">Status</th>
                 <th className="py-2.5 px-3 w-36">Model</th>
-                <th className="py-2.5 px-3 min-w-[220px]">Prompt</th>
-                <th className="py-2.5 px-3 min-w-[200px]">Model Output</th>
+                <th className="py-2.5 px-3 min-w-[200px]">Prompt</th>
+                <th className="py-2.5 px-3 min-w-[180px]">Model Output</th>
+                <th className="py-2.5 px-3 min-w-[140px]">Evaluators &amp; Score</th>
                 <th className="py-2.5 px-3 w-24 text-right">Latency</th>
                 <th className="py-2.5 px-3 w-20 text-center">Inspect</th>
               </tr>
@@ -289,6 +290,36 @@ export const TestCaseExplorer: React.FC<TestCaseExplorerProps> = ({
                     <p className="text-slate-700 truncate font-mono text-[11px]" title={c.actual_output || ''}>
                       {c.actual_output || (c.error_message ? <span className="text-rose-500 italic">Execution Error</span> : <span className="text-slate-400 italic">Empty output</span>)}
                     </p>
+                    {c.error_message && (
+                      <p className="text-[10px] text-rose-600 truncate mt-0.5" title={c.error_message}>
+                        {c.error_message}
+                      </p>
+                    )}
+                  </td>
+                  <td className="py-2.5 px-3">
+                    <div className="flex flex-wrap gap-1">
+                      {c.evaluators && Object.keys(c.evaluators).length > 0 ? (
+                        Object.entries(c.evaluators).map(([evName, ev]) => (
+                          <span
+                            key={evName}
+                            className={`text-[10px] font-mono px-1.5 py-0.5 rounded border ${
+                              ev.score === null || ev.score === undefined
+                                ? 'bg-slate-100 text-slate-600 border-slate-200'
+                                : ev.passed
+                                ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                : 'bg-rose-50 text-rose-700 border-rose-200'
+                            }`}
+                            title={ev.method || evName}
+                          >
+                            {evName}: {ev.score !== null && ev.score !== undefined ? Number(ev.score).toFixed(2) : 'N/A'}
+                          </span>
+                        ))
+                      ) : (
+                        <span className="text-[11px] text-slate-400 italic">
+                          {c.assertion_type || 'N/A'}
+                        </span>
+                      )}
+                    </div>
                   </td>
                   <td className="py-2.5 px-3 text-right font-mono text-[11px] text-slate-600">
                     {c.latency_ms !== null && c.latency_ms !== undefined ? (
@@ -306,7 +337,7 @@ export const TestCaseExplorer: React.FC<TestCaseExplorerProps> = ({
                         e.stopPropagation();
                         onSelectCase(c);
                       }}
-                      className="p-1 rounded text-slate-400 group-hover:text-blue-600 hover:bg-blue-50 transition-colors"
+                      className="p-1 rounded text-slate-400 group-hover:text-teal-600 hover:bg-teal-50 transition-colors"
                       title="Inspect full test case details"
                     >
                       <Eye className="w-3.5 h-3.5" />

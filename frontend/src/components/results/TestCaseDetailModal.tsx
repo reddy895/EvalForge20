@@ -62,7 +62,7 @@ export const TestCaseDetailModal: React.FC<TestCaseDetailModalProps> = ({
         <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200 bg-slate-50">
           <div className="flex items-center gap-3">
             <div className="p-2 bg-white rounded-lg border border-slate-200 shadow-xs">
-              <FileCode className="w-5 h-5 text-indigo-600" />
+              <FileCode className="w-5 h-5 text-teal-600" />
             </div>
             <div>
               <div className="flex items-center gap-2">
@@ -79,11 +79,21 @@ export const TestCaseDetailModal: React.FC<TestCaseDetailModalProps> = ({
                   </span>
                 )}
               </div>
-              <div className="flex items-center gap-2 mt-1">
-                <span className="inline-flex items-center gap-1 text-xs text-slate-600 font-mono">
-                  <Cpu className="w-3.5 h-3.5 text-slate-400" />
+              <div className="flex flex-wrap items-center gap-2 mt-1">
+                <span className="inline-flex items-center gap-1 text-xs text-slate-700 font-mono">
+                  <Cpu className="w-3.5 h-3.5 text-teal-600" />
                   {testCase.model_id}
                 </span>
+                {testCase.resolved_model && testCase.resolved_model !== testCase.model_id && (
+                  <span className="text-[11px] font-mono text-slate-500">
+                    → {testCase.resolved_model}
+                  </span>
+                )}
+                {testCase.provider && (
+                  <span className="text-[10px] font-mono uppercase px-1.5 py-0.2 bg-teal-50 text-teal-700 border border-teal-200 rounded">
+                    {testCase.provider}
+                  </span>
+                )}
               </div>
             </div>
           </div>
@@ -111,15 +121,41 @@ export const TestCaseDetailModal: React.FC<TestCaseDetailModalProps> = ({
 
         {/* Content Body */}
         <div className="flex-1 overflow-y-auto p-6 space-y-6">
-          {/* Error Banner */}
+          {/* Error / Failure Explanation Banner */}
           {testCase.error_message && (
             <div className="p-4 bg-rose-50 border border-rose-200 rounded-lg flex items-start gap-3">
               <AlertTriangle className="w-5 h-5 text-rose-600 shrink-0 mt-0.5" />
               <div className="flex-1 min-w-0">
-                <h4 className="text-sm font-semibold text-rose-800">Execution Error</h4>
+                <h4 className="text-sm font-semibold text-rose-800">
+                  Execution {testCase.inference_status === 'timeout' ? 'Timeout' : 'Error'}
+                </h4>
                 <p className="text-xs font-mono text-rose-700 mt-1 whitespace-pre-wrap break-words">
                   {testCase.error_message}
                 </p>
+              </div>
+            </div>
+          )}
+
+          {!testCase.passed && !testCase.error_message && (
+            <div className="p-3.5 bg-amber-50 border border-amber-200 rounded-lg flex items-start gap-3">
+              <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+              <div className="flex-1 min-w-0 text-xs text-amber-900">
+                <div className="font-semibold">Why This Case Failed</div>
+                <div className="mt-1 space-y-0.5 text-amber-800">
+                  {evaluatorEntries
+                    .filter(([, d]) => d.passed === false)
+                    .map(([k, d]) => {
+                      const reason =
+                        (d.details?.reason as string) ||
+                        (d.details?.error as string) ||
+                        (d.method ? `Failed ${d.name || k} (${d.method}, score ${d.score ?? 'N/A'})` : `Failed ${k}`);
+                      return (
+                        <div key={k} className="font-mono text-[11px]">
+                          &bull; <span className="font-semibold">{d.name || k}:</span> {reason}
+                        </div>
+                      );
+                    })}
+                </div>
               </div>
             </div>
           )}
@@ -128,45 +164,48 @@ export const TestCaseDetailModal: React.FC<TestCaseDetailModalProps> = ({
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
             <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg">
               <div className="flex items-center gap-1.5 text-xs text-slate-500 mb-1">
-                <Clock className="w-3.5 h-3.5 text-slate-400" />
+                <Clock className="w-3.5 h-3.5 text-teal-600" />
                 Latency
               </div>
               <div className="text-base font-semibold text-slate-800 font-mono">
                 {testCase.latency_ms !== null && testCase.latency_ms !== undefined
                   ? `${testCase.latency_ms.toFixed(1)} ms`
-                  : 'N/A'}
+                  : <span className="text-xs font-normal text-slate-400">Unavailable</span>}
               </div>
             </div>
 
             <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg">
               <div className="flex items-center gap-1.5 text-xs text-slate-500 mb-1">
-                <Zap className="w-3.5 h-3.5 text-slate-400" />
+                <Zap className="w-3.5 h-3.5 text-teal-600" />
                 Throughput
               </div>
               <div className="text-base font-semibold text-slate-800 font-mono">
                 {testCase.tokens_per_second !== null && testCase.tokens_per_second !== undefined
                   ? `${testCase.tokens_per_second.toFixed(1)} tok/s`
-                  : 'N/A'}
+                  : <span className="text-xs font-normal text-slate-400">Unavailable</span>}
               </div>
             </div>
 
             <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg">
               <div className="flex items-center gap-1.5 text-xs text-slate-500 mb-1">
-                <Tag className="w-3.5 h-3.5 text-slate-400" />
-                Assertion Type
+                <Tag className="w-3.5 h-3.5 text-teal-600" />
+                Tokens (In / Out)
               </div>
-              <div className="text-sm font-medium text-slate-800 truncate">
-                {testCase.assertion_type || 'Custom Evaluator'}
+              <div className="text-xs font-medium text-slate-800 font-mono truncate">
+                {testCase.prompt_tokens !== null && testCase.prompt_tokens !== undefined ||
+                testCase.completion_tokens !== null && testCase.completion_tokens !== undefined
+                  ? `${testCase.prompt_tokens ?? '—'} in / ${testCase.completion_tokens ?? '—'} out`
+                  : <span className="text-slate-400 font-sans">Not reported</span>}
               </div>
             </div>
 
             <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg">
               <div className="flex items-center gap-1.5 text-xs text-slate-500 mb-1">
-                <Cpu className="w-3.5 h-3.5 text-slate-400" />
+                <Cpu className="w-3.5 h-3.5 text-teal-600" />
                 Model Evaluated
               </div>
-              <div className="text-sm font-medium text-slate-800 truncate font-mono">
-                {testCase.model_id}
+              <div className="text-sm font-medium text-slate-800 truncate font-mono" title={testCase.resolved_model || testCase.model_id}>
+                {testCase.resolved_model || testCase.model_id}
               </div>
             </div>
           </div>
@@ -179,7 +218,7 @@ export const TestCaseDetailModal: React.FC<TestCaseDetailModalProps> = ({
               </label>
               <button
                 onClick={() => handleCopy(testCase.prompt, 'prompt')}
-                className="inline-flex items-center gap-1 text-xs text-indigo-600 hover:text-indigo-800"
+                className="inline-flex items-center gap-1 text-xs text-teal-600 hover:text-teal-800"
               >
                 {copiedSection === 'prompt' ? (
                   <>
@@ -210,7 +249,7 @@ export const TestCaseDetailModal: React.FC<TestCaseDetailModalProps> = ({
                 {testCase.expected_output && (
                   <button
                     onClick={() => handleCopy(testCase.expected_output || '', 'expected')}
-                    className="inline-flex items-center gap-1 text-xs text-indigo-600 hover:text-indigo-800"
+                    className="inline-flex items-center gap-1 text-xs text-teal-600 hover:text-teal-800"
                   >
                     {copiedSection === 'expected' ? (
                       <>
@@ -244,7 +283,7 @@ export const TestCaseDetailModal: React.FC<TestCaseDetailModalProps> = ({
                 {testCase.actual_output && (
                   <button
                     onClick={() => handleCopy(testCase.actual_output || '', 'actual')}
-                    className="inline-flex items-center gap-1 text-xs text-indigo-600 hover:text-indigo-800"
+                    className="inline-flex items-center gap-1 text-xs text-teal-600 hover:text-teal-800"
                   >
                     {copiedSection === 'actual' ? (
                       <>
@@ -283,8 +322,15 @@ export const TestCaseDetailModal: React.FC<TestCaseDetailModalProps> = ({
                     className="p-3 bg-white border border-slate-200 rounded-lg flex items-start justify-between shadow-xs"
                   >
                     <div>
-                      <div className="text-xs font-medium text-slate-900 font-mono">
-                        {evalDetail.name || evalKey}
+                      <div className="flex items-center gap-1.5">
+                        <span className="text-xs font-medium text-slate-900 font-mono">
+                          {evalDetail.name || evalKey}
+                        </span>
+                        {evalDetail.strategy && (
+                          <span className="text-[10px] font-mono px-1.5 py-0.2 bg-teal-50 text-teal-700 border border-teal-200 rounded">
+                            {evalDetail.strategy}
+                          </span>
+                        )}
                       </div>
                       <div className="text-xs text-slate-500 mt-0.5">
                         Method: {evalDetail.method || 'Standard assertion'}
